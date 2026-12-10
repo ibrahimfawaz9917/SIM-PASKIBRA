@@ -258,6 +258,28 @@ grant execute on function public.mark_read(text), public.touch_login(), public.s
 grant select, insert, update, delete on public.docs to authenticated;
 grant insert on public.docs to anon;
 
+-- ---------- Pengamanan tambahan (saran Supabase Security Advisor) ----------
+alter function public.is_admin() set search_path = public;
+alter function public.is_kab() set search_path = public;
+alter function public.jsonb_deep_merge(jsonb, jsonb) set search_path = public;
+
+-- Fungsi internal tidak boleh dipanggil oleh pengunjung yang belum login
+revoke execute on all functions in schema public from public, anon;
+grant execute on function public.has_users(), public.verify_card(text) to anon;
+
+-- Pengguna yang login tetap butuh fungsi pembantu RLS & RPC aplikasi
+grant execute on function
+  public.me(), public.my_role(), public.has_any_role(text[]), public.is_admin(), public.is_kab(),
+  public.can_manage(text, text), public.member_scope_ok(text), public.is_pengurus(text),
+  public.setting(text), public.has_users(), public.can_write(text, text, jsonb, text),
+  public.jsonb_deep_merge(jsonb, jsonb), public.doc_merge(text, text, jsonb),
+  public.verify_card(text), public.mark_read(text), public.touch_login(),
+  public.self_checkin(text), public.admin_set_password(uuid, text)
+to authenticated;
+
+-- Fungsi pemicu hanya dijalankan oleh trigger
+revoke execute on function public.docs_guard() from authenticated;
+
 -- ---------- Realtime: perubahan langsung tampil di semua perangkat ----------
 do $$ begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
