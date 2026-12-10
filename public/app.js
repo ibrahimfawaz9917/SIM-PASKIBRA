@@ -631,7 +631,7 @@ VIEWS.personel = el => {
   const list = filteredMembers(), PER = 50, pages = Math.max(1, Math.ceil(list.length / PER)); page = Math.min(page, pages - 1);
   const o = (v, l, cur) => `<option value="${esc(v)}" ${cur === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
   el.innerHTML = `<div class="ph"><div><h1>Database Personel</h1><p class="mute">${esc(scopeLabel())} · ${list.length.toLocaleString('id-ID')} data</p></div>
-   <div class="row">${can.addMember() ? `<button class="btn ghost" id="imp">${ic('up')} Import Excel</button>` : ''}<button class="btn ghost" id="exp">${ic('down')} Export</button>${can.addMember() ? `<button class="btn gold" id="add">${ic('plus')} Tambah</button>` : ''}</div></div>
+   <div class="row">${can.addMember() ? `<button class="btn ghost" id="imp">${ic('up')} Import Excel</button>` : ''}<button class="btn ghost" id="exp">${ic('down')} Excel</button><button class="btn ghost" id="ppdf">${ic('down')} PDF</button>${can.addMember() ? `<button class="btn gold" id="add">${ic('plus')} Tambah</button>` : ''}</div></div>
   <div class="card"><div class="filters">
    <input type="search" id="fq" placeholder="Cari nama, NIA, atau HP" value="${esc(filt.q)}" aria-label="Cari">
    ${isKab() ? `<select id="freg" aria-label="Kecamatan"><option value="">Semua kecamatan</option>${regionsSorted().map(r => o(r.id, r.name, filt.reg)).join('')}</select>` : ''}
@@ -651,6 +651,7 @@ VIEWS.personel = el => {
   $('#add') && ($('#add').onclick = () => go('form'));
   $('#imp') && ($('#imp').onclick = importDialog);
   $('#exp').onclick = () => exportX('personel', list.map(memberRow));
+  $('#ppdf').onclick = () => pdfMembers(list, [filt.q && 'Pencarian "' + filt.q + '"', filt.reg && 'Kec. ' + regName(filt.reg), filt.sch && schName(filt.sch), filt.cat && KAT[filt.cat], filt.gen && 'Angkatan ' + filt.gen, filt.st && STATUS[filt.st], filt.vs && VS[filt.vs][0]].filter(Boolean).join(', '));
   $('#pv') && ($('#pv').onclick = () => { page--; render(); }); $('#nx') && ($('#nx').onclick = () => { page++; render(); });
 };
 const memberRow = m => ({ NIA: m.nia || '', Nama: m.name, 'Jenis Kelamin': m.gender, 'Tempat Lahir': m.pob || '', 'Tanggal Lahir': m.dob || '', Alamat: m.address || '', 'No HP': m.phone || '', Email: m.email || '', Kategori: KAT[m.category] || '', Status: STATUS[m.status] || '', 'Tanggal Bergabung': m.joinDate || '', Angkatan: m.gen || '', Kecamatan: regName(m.regionId), 'Sekolah/Unit': schName(m.schoolId), 'Status Data': (VS[m.vstatus] || VS.draft)[0] });
@@ -960,7 +961,7 @@ VIEWS.iuran = el => {
   const tot = pays.filter(p => p.status === 'diterima').reduce((s, p) => s + +p.amount, 0);
   const pend = pays.filter(p => p.status === 'menunggu');
   let arrears = 0, arrN = 0; dues.forEach(d => ms.filter(m => matchTarget(m, d.target) && m.status !== 'nonaktif').forEach(m => { const s = payStatus(d, m); if (!s.lunas && d.dueDate < today()) { arrears += +d.amount - s.paid; arrN++; } }));
-  el.innerHTML = `<div class="ph"><div><h1>Iuran & Pembayaran</h1><p class="mute">${esc(scopeLabel())}</p></div><div class="row">${can.payRecord() ? `<button class="btn ghost" id="pay">${ic('plus')} Catat pembayaran</button>` : ''}${can.dues() ? `<button class="btn gold" id="nd">${ic('plus')} Jenis/periode iuran</button>` : ''}</div></div>
+  el.innerHTML = `<div class="ph"><div><h1>Iuran & Pembayaran</h1><p class="mute">${esc(scopeLabel())}</p></div><div class="row"><button class="btn ghost" id="ipdf">${ic('down')} Laporan PDF</button>${can.payRecord() ? `<button class="btn ghost" id="pay">${ic('plus')} Catat pembayaran</button>` : ''}${can.dues() ? `<button class="btn gold" id="nd">${ic('plus')} Jenis/periode iuran</button>` : ''}</div></div>
   <div class="stats"><div class="stat hl"><span>Pemasukan terverifikasi</span><b>${rp(tot)}</b></div><div class="stat warn"><span>Menunggu verifikasi</span><b>${pend.length}</b></div><div class="stat"><span>Tunggakan</span><b>${rp(arrears)}</b><span>${arrN} tagihan lewat jatuh tempo</span></div></div>
   <div class="tabs">${[['tagihan', 'Tagihan'], ['bayar', 'Riwayat pembayaran'], ['tunggak', 'Tunggakan']].map(([k, l]) => `<button data-t="${k}" class="${t === k ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div class="card" style="padding:6px 8px"><div class="scroll">${t === 'tagihan' ? `<table class="stack"><thead><tr><th>Iuran</th><th>Periode</th><th>Sasaran</th><th class="num">Nominal</th><th>Jatuh tempo</th><th class="num">Lunas</th><th></th></tr></thead><tbody>${dues.map(d => { const tg = ms.filter(m => matchTarget(m, d.target) && m.status !== 'nonaktif'); const l = tg.filter(m => payStatus(d, m).lunas).length; return `<tr><td><b>${esc(d.name)}</b> ${d.active === false ? pill('Nonaktif') : ''}</td><td>${esc(d.period)}</td><td>${esc(targetLabel(d.target))}</td><td class="num">${rp(d.amount)}</td><td>${fdate(d.dueDate)}</td><td class="num">${l}/${tg.length}</td><td>${can.dues() ? `<button class="btn ghost sm" data-ed="${esc(d.id)}">Ubah</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="7"><div class="empty">Belum ada jenis iuran</div></td></tr>'}</tbody></table>`
@@ -980,6 +981,7 @@ VIEWS.iuran = el => {
   $$('[data-ok]', el).forEach(x => x.onclick = () => { const p = get('payments', x.dataset.ok); St.upd('payments', p.id, { status: 'diterima', verBy: U.id, verAt: nowIso(), receiptNo: receiptNo() }); audit('verifypay', 'payments', p.memberId, 'diterima ' + rp(p.amount)); });
   $$('[data-no]', el).forEach(x => x.onclick = () => { const p = get('payments', x.dataset.no); St.upd('payments', p.id, { status: 'ditolak', verBy: U.id, verAt: nowIso() }); audit('verifypay', 'payments', p.memberId, 'ditolak ' + rp(p.amount)); });
   $$('[data-kw]', el).forEach(x => x.onclick = () => receipt(get('payments', x.dataset.kw)));
+  $('#ipdf').onclick = () => pdfFinanceDialog(ms);
   $('#xp').onclick = () => exportX('pemasukan_iuran', pays.filter(p => p.status === 'diterima').map(p => ({ Tanggal: p.date, Kuitansi: p.receiptNo || '', Nama: get('members', p.memberId)?.name, NIA: get('members', p.memberId)?.nia, Iuran: get('dues', p.dueId)?.name, Periode: get('dues', p.dueId)?.period, Jumlah: +p.amount, Metode: p.method })));
 };
 function receiptNo() { const y = new Date().getFullYear(); const n = all('payments').filter(p => (p.receiptNo || '').endsWith('/' + y)).length + 1; return `KW-${pad(n, 4)}/${y}`; }
@@ -1043,7 +1045,7 @@ VIEWS.event = el => {
   ${e.desc ? `<div class="card">${esc(e.desc)}</div>` : ''}
   <div class="stats">${Object.entries(ABS).map(([k, [l]]) => `<div class="stat ${k === 'H' ? 'hl' : ''}"><span>${l}</span><b>${cnt(k)}</b></div>`).join('')}<div class="stat"><span>Total peserta</span><b>${ps.length}</b></div></div>
   ${mine && qrOk ? `<div class="card row" style="gap:20px"><div class="qrbox">${qrSvg(checkinUrl(e.qr.token))}</div><div><h2>QR absensi aktif</h2><p class="mute">Berlaku sampai ${fdt(e.qr.expires)}. Peserta yang masuk dengan akun personel memindai QR ini untuk mencatat hadir. Token hanya diterima saat kegiatan berlangsung.</p><button class="btn ghost sm" id="qx">Nonaktifkan QR</button></div></div>` : ''}
-  <div class="card" style="padding:6px 8px"><div class="row" style="justify-content:space-between;padding:10px"><h2>Daftar hadir</h2><span class="row">${mine ? `<input type="search" id="aq" placeholder="Cari peserta" style="width:200px" aria-label="Cari peserta">` : ''}<button class="btn ghost sm" id="ax">${ic('down')} Export rekap</button></span></div>
+  <div class="card" style="padding:6px 8px"><div class="row" style="justify-content:space-between;padding:10px"><h2>Daftar hadir</h2><span class="row">${mine ? `<input type="search" id="aq" placeholder="Cari peserta" style="width:200px" aria-label="Cari peserta">` : ''}<button class="btn ghost sm" id="ax">${ic('down')} Excel</button><button class="btn sm" id="apdf">${ic('down')} PDF daftar hadir</button></span></div>
   <div class="scroll"><table class="stack"><thead><tr><th>Nama</th><th>Sekolah/unit</th><th>Status</th><th>Dicatat</th>${mine ? '<th>Ubah status</th>' : ''}</tr></thead><tbody id="atb">${ps.map(m => { const r = recs[m.id]; const s = r?.s || (st === 'selesai' ? 'A' : ''); return `<tr data-n="${esc(norm(m.name))}"><td><b>${esc(m.name)}</b><br><span class="small mute">${esc(m.nia || '')}</span></td><td>${esc(schName(m.schoolId))}</td><td>${s ? pill(ABS[s][0], ABS[s][1]) : '<span class="mute">Belum</span>'}</td><td class="small mute">${r ? fdt(r.t) + (r.via ? ' · ' + esc(r.via) : '') : ''}</td>${mine ? `<td><span class="row" style="flex-wrap:nowrap">${Object.keys(ABS).map(k => `<button class="btn sm ${s === k ? '' : 'ghost'}" data-m="${esc(m.id)}" data-s="${k}" title="${ABS[k][0]}">${k}</button>`).join('')}</span></td>` : ''}</tr>`; }).join('') || `<tr><td colspan="5"><div class="empty">Tidak ada peserta sesuai sasaran</div></td></tr>`}</tbody></table></div></div>`;
   $('#back').onclick = () => go('kegiatan');
   $('#ee') && ($('#ee').onclick = () => eventForm(e));
@@ -1052,6 +1054,7 @@ VIEWS.event = el => {
   $$('[data-m]', el).forEach(b => b.onclick = () => mark(e.id, b.dataset.m, b.dataset.s, 'manual'));
   $('#aq') && ($('#aq').oninput = ev => { const q = norm(ev.target.value); $$('#atb tr', el).forEach(r => r.hidden = q && !(r.dataset.n || '').includes(q)); });
   $('#ax').onclick = () => exportX('absensi_' + norm(e.title).slice(0, 20), ps.map(m => { const r = recs[m.id]; const s = r?.s || (st === 'selesai' ? 'A' : ''); return { Nama: m.name, NIA: m.nia, 'Sekolah/Unit': schName(m.schoolId), Kecamatan: regName(m.regionId), Status: s ? ABS[s][0] : 'Belum tercatat', Waktu: r ? fdt(r.t) : '' }; }));
+  $('#apdf').onclick = () => pdfEvent(e);
   $('#sc') && ($('#sc').onclick = () => {
     if (st !== 'berlangsung') { toast('Absensi pindai hanya dapat dipakai saat kegiatan berlangsung', 1); return; }
     scanDialog('Pindai kartu peserta', (t, b) => {
@@ -1077,7 +1080,7 @@ VIEWS.laporan = el => {
   const tp = part.reduce((s, x) => s + x[2], 0), th = part.reduce((s, x) => s + x[1], 0);
   const dues = all('dues'); const duesRows = dues.map(d => { const tg = ms.filter(m => matchTarget(m, d.target) && m.status !== 'nonaktif'); const l = tg.filter(m => payStatus(d, m).lunas).length; const masuk = all('payments').filter(p => p.dueId === d.id && p.status === 'diterima' && tg.some(m => m.id === p.memberId)).reduce((s, p) => s + +p.amount, 0); return { d, n: tg.length, l, masuk }; });
   const o = (v, l, cur) => `<option value="${esc(v)}" ${cur === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
-  el.innerHTML = `<div class="ph"><div><h1>Laporan & Statistik</h1><p class="mute">${ms.length} personel disetujui sesuai filter · bersumber langsung dari database</p></div><button class="btn" id="xall">${ic('down')} Export rekap Excel</button></div>
+  el.innerHTML = `<div class="ph"><div><h1>Laporan & Statistik</h1><p class="mute">${ms.length} personel disetujui sesuai filter · bersumber langsung dari database</p></div><div class="row"><button class="btn ghost" id="xall">${ic('down')} Rekap Excel</button><button class="btn" id="lp1">${ic('down')} PDF Anggota</button><button class="btn" id="lp2">${ic('down')} PDF Absensi</button>${cfg().duesEnabled ? `<button class="btn" id="lp3">${ic('down')} PDF Keuangan</button>` : ''}</div></div>
   <div class="card filters">${isKab() ? `<select id="lr" aria-label="Kecamatan"><option value="">Semua kecamatan</option>${regionsSorted().map(r => o(r.id, r.name, f.reg)).join('')}</select>` : ''}${U.role !== 'admin_sekolah' ? `<select id="ls" aria-label="Sekolah"><option value="">Semua sekolah/unit</option>${schoolsSorted(U.role === 'admin_kec' ? U.regionId : f.reg).map(s => o(s.id, s.name, f.sch)).join('')}</select>` : ''}<select id="lg" aria-label="Angkatan"><option value="">Semua angkatan</option>${gens().map(g => o(g, g, f.gen)).join('')}</select><select id="lt" aria-label="Status"><option value="">Semua status</option>${Object.entries(STATUS).map(([k, v]) => o(k, v, f.st)).join('')}</select></div>
   <div class="stats"><div class="stat hl"><span>Personel</span><b>${ms.length}</b></div>${byCat.map(([n, v]) => `<div class="stat"><span>${esc(n)}</span><b>${v}</b></div>`).join('')}<div class="stat"><span>Partisipasi kegiatan</span><b>${tp ? Math.round(th / tp * 100) : 0}%</b><span>${th} hadir dari ${tp} undangan</span></div></div>
   <div class="grid g2">
@@ -1089,6 +1092,10 @@ VIEWS.laporan = el => {
    ${cfg().duesEnabled ? `<section class="card"><h2>Rekap iuran</h2><table class="stack" style="margin-top:8px"><thead><tr><th>Iuran</th><th class="num">Lunas</th><th class="num">Pemasukan</th></tr></thead><tbody>${duesRows.map(r => `<tr><td>${esc(r.d.name)} ${esc(r.d.period)}</td><td class="num">${r.l}/${r.n}</td><td class="num">${rp(r.masuk)}</td></tr>`).join('') || '<tr><td colspan="3"><div class="empty">Belum ada iuran</div></td></tr>'}</tbody></table></section>` : ''}
   </div>`;
   [['#lr', 'reg'], ['#ls', 'sch'], ['#lg', 'gen'], ['#lt', 'st']].forEach(([s, k]) => { const x = $(s); if (x) x.onchange = () => { f[k] = x.value; if (k === 'reg') f.sch = ''; render(); }; });
+  const ftxt = [f.reg && 'Kec. ' + regName(f.reg), f.sch && schName(f.sch), f.gen && 'Angkatan ' + f.gen, f.st && STATUS[f.st]].filter(Boolean).join(', ');
+  $('#lp1').onclick = () => pdfMembers(ms, ftxt);
+  $('#lp2').onclick = () => pdfAttendance(ms, ftxt);
+  $('#lp3') && ($('#lp3').onclick = () => pdfFinanceDialog(ms));
   $('#xall').onclick = () => {
     if (!window.XLSX) return toast('Pustaka Excel belum termuat', 1);
     const wb = XLSX.utils.book_new(); const add = (n, rows) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ Keterangan: 'Tidak ada data' }]), n);
@@ -1096,6 +1103,209 @@ VIEWS.laporan = el => {
     save('rekap_paskibra_' + today() + '.xlsx', new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })])); audit('export', 'laporan', '', 'rekap');
   };
 };
+
+/* ----- Laporan PDF ----- */
+let _logoPng = null;
+async function logoPng() {
+  if (_logoPng !== null) return _logoPng;
+  try {
+    const img = new Image(); img.src = LOGO; await img.decode();
+    const c = document.createElement('canvas'); c.width = c.height = 240; const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 240, 240);
+    const s = Math.min(240 / img.width, 240 / img.height); x.drawImage(img, (240 - img.width * s) / 2, (240 - img.height * s) / 2, img.width * s, img.height * s);
+    _logoPng = c.toDataURL('image/png');
+  } catch { _logoPng = ''; }
+  return _logoPng;
+}
+const PDF_NAVY = [20, 45, 78], PDF_GOLD = [199, 163, 75], PDF_RED = [185, 35, 50], PDF_OK = [22, 120, 70], PDF_WARN = [176, 112, 0];
+// o: { title, subtitle, info: [[label, value]], summary: [[label, value]], sections: [{ heading, head, body, foot, cols, color, note }], landscape, signers: [[left title], [right title]], file }
+async function pdfReport(o) {
+  if (!window.jspdf || !jspdf.jsPDF.API.autoTable) return toast('Pustaka PDF belum termuat. Periksa koneksi internet lalu muat ulang halaman.', 1);
+  toast('Menyiapkan PDF…');
+  const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: o.landscape ? 'landscape' : 'portrait' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 14;
+  const lg = await logoPng();
+  // Kop
+  if (lg) doc.addImage(lg, 'PNG', M, 9, 21, 21);
+  doc.setTextColor(...PDF_NAVY); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
+  doc.text('PASKIBRA KABUPATEN KUNINGAN', W / 2, 16, { align: 'center' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(80);
+  doc.text('Sistem Informasi Manajemen PASKIBRA Kabupaten Kuningan', W / 2, 21.5, { align: 'center' });
+  doc.text('Satu Data  ·  Satu Organisasi  ·  Satu Sistem', W / 2, 26, { align: 'center' });
+  doc.setDrawColor(...PDF_NAVY); doc.setLineWidth(1); doc.line(M, 32.5, W - M, 32.5);
+  doc.setDrawColor(...PDF_GOLD); doc.setLineWidth(0.5); doc.line(M, 34.2, W - M, 34.2);
+  // Judul
+  doc.setTextColor(20); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
+  doc.text(o.title.toUpperCase(), W / 2, 42, { align: 'center' });
+  let y = 42;
+  if (o.subtitle) { doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(70); doc.text(o.subtitle, W / 2, y += 5.5, { align: 'center' }); }
+  y += 5;
+  const base = { theme: 'grid', margin: { left: M, right: M, top: 16, bottom: 18 }, styles: { font: 'helvetica', fontSize: 8.2, cellPadding: 1.7, lineColor: [214, 221, 230], lineWidth: 0.15, textColor: 30, overflow: 'linebreak', valign: 'middle' }, headStyles: { fillColor: PDF_NAVY, textColor: 255, fontStyle: 'bold', halign: 'center' }, footStyles: { fillColor: [233, 238, 244], textColor: 20, fontStyle: 'bold' }, alternateRowStyles: { fillColor: [246, 248, 251] } };
+  if (o.info?.length) {
+    doc.autoTable({ ...base, theme: 'plain', startY: y, body: o.info.map(([k, v]) => [k, ':', v ?? '-']), styles: { ...base.styles, fontSize: 9, cellPadding: 0.9 }, alternateRowStyles: {}, columnStyles: { 0: { cellWidth: 38, fontStyle: 'bold' }, 1: { cellWidth: 3 } } });
+    y = doc.lastAutoTable.finalY + 3;
+  }
+  if (o.summary?.length) {
+    const per = o.landscape ? 8 : 7;
+    for (let i = 0; i < o.summary.length; i += per) {
+      const ch = o.summary.slice(i, i + per);
+      doc.autoTable({ ...base, startY: y, head: [ch.map(x => x[0])], body: [ch.map(x => String(x[1]))], headStyles: { fillColor: [233, 238, 244], textColor: [70, 80, 95], fontStyle: 'normal', fontSize: 8, halign: 'center' }, bodyStyles: { fontStyle: 'bold', fontSize: 11.5, halign: 'center', textColor: PDF_NAVY, cellPadding: 2.4 }, alternateRowStyles: {} });
+      y = doc.lastAutoTable.finalY + 1.5;
+    }
+    y += 2;
+  }
+  for (const s of o.sections || []) {
+    if (y > H - 45) { doc.addPage(); y = 18; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...PDF_NAVY); doc.text(s.heading, M, y + 4);
+    doc.setFillColor(...PDF_GOLD); doc.rect(M, y + 5.6, 18, 0.7, 'F');
+    y += 8;
+    if (s.note) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90); const ln = doc.splitTextToSize(s.note, W - 2 * M); doc.text(ln, M, y + 2.5); y += ln.length * 3.8 + 1; }
+    const body = s.body.length ? s.body : [[{ content: 'Tidak ada data', colSpan: s.head.length, styles: { halign: 'center', textColor: 120, fontStyle: 'italic' } }]];
+    doc.autoTable({ ...base, startY: y, head: [s.head], body, foot: s.foot && s.body.length ? [s.foot] : undefined, showFoot: 'lastPage', columnStyles: s.cols || {},
+      didParseCell: d => { if (d.section === 'body' && s.color) { const c = s.color(d.column.index, d.cell.raw); if (c) { d.cell.styles.textColor = c; d.cell.styles.fontStyle = 'bold'; } } } });
+    y = doc.lastAutoTable.finalY + 8;
+  }
+  // Tanda tangan
+  if (o.signers !== false) {
+    const sg = o.signers || [['Mengetahui,', 'Ketua PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Pembuat laporan', U?.name || '']];
+    if (y > H - 48) { doc.addPage(); y = 22; }
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(30);
+    const cx = [M + 35, W - M - 35];
+    sg.forEach(([a, b, nm], i) => {
+      doc.text(a, cx[i], y + 4, { align: 'center' }); doc.text(b, cx[i], y + 9, { align: 'center' });
+      doc.setFont('helvetica', 'bold'); doc.text(nm ? nm : '(..................................................)', cx[i], y + 32, { align: 'center' }); doc.setFont('helvetica', 'normal');
+      if (nm) doc.line(cx[i] - 28, y + 33, cx[i] + 28, y + 33);
+    });
+  }
+  // Kaki halaman
+  const n = doc.getNumberOfPages(), stamp = 'Dicetak ' + fdt(nowIso()) + (U ? ' oleh ' + U.name : '') + '  ·  SIM PASKIBRA Kuningan';
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i); doc.setDrawColor(214, 221, 230); doc.setLineWidth(0.2); doc.line(M, H - 11, W - M, H - 11);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(120);
+    doc.text(stamp, M, H - 7); doc.text(`Halaman ${i} dari ${n}`, W - M, H - 7, { align: 'right' });
+  }
+  const data = doc.output('blob');
+  await save(o.file + '_' + today() + '.pdf', data, 'application/pdf');
+  audit('export', 'laporan', '', 'PDF ' + o.title);
+}
+const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '-';
+const ABS_COLOR = { Hadir: PDF_OK, Izin: PDF_WARN, Sakit: PDF_WARN, 'Tanpa Keterangan': PDF_RED, 'Belum tercatat': [130, 130, 130] };
+
+// 1. Data anggota
+function pdfMembers(list, filterText) {
+  const c = (f, v) => list.filter(m => m[f] === v).length;
+  const regs = {}; list.forEach(m => { const r = regs[m.regionId] || (regs[m.regionId] = { anggota: 0, alumni: 0, pelatih: 0, pembina: 0, L: 0, P: 0, n: 0 }); r[m.category] = (r[m.category] || 0) + 1; r[m.gender] = (r[m.gender] || 0) + 1; r.n++; });
+  const regRows = Object.entries(regs).map(([k, r]) => [regName(k), r.L, r.P, r.anggota, r.alumni, r.pelatih, r.pembina, r.n]).sort((a, b) => a[0].localeCompare(b[0]));
+  const sum = i => regRows.reduce((s, r) => s + r[i], 0);
+  const sorted = [...list].sort((a, b) => regName(a.regionId).localeCompare(regName(b.regionId)) || schName(a.schoolId).localeCompare(schName(b.schoolId)) || sortName(a, b));
+  return pdfReport({
+    title: 'Laporan Data Anggota', subtitle: scopeLabel(), landscape: true, file: 'laporan_anggota',
+    info: [['Cakupan', scopeLabel()], ['Filter', filterText || 'Semua data'], ['Tanggal laporan', fdate(today())]],
+    summary: [['Total personel', list.length], ['Laki-laki', c('gender', 'L')], ['Perempuan', c('gender', 'P')], ...Object.entries(KAT).map(([k, v]) => [v, c('category', k)]), ['Status aktif', c('status', 'aktif')], ['Nonaktif', c('status', 'nonaktif')]],
+    sections: [
+      { heading: 'Rekapitulasi per kecamatan', head: ['No', 'Kecamatan', 'L', 'P', 'Anggota Aktif', 'Alumni', 'Pelatih', 'Pembina', 'Jumlah'], body: regRows.map((r, i) => [i + 1, ...r]), foot: ['', 'Jumlah', ...[1, 2, 3, 4, 5, 6, 7].map(sum)], cols: { 0: { halign: 'center', cellWidth: 10 }, 2: { halign: 'center' }, 3: { halign: 'center' }, 4: { halign: 'center' }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center' }, 8: { halign: 'center', fontStyle: 'bold' } } },
+      { heading: 'Daftar personel', head: ['No', 'NIA', 'Nama lengkap', 'L/P', 'Tempat, tanggal lahir', 'Angkatan', 'Kategori', 'Sekolah/unit', 'Kecamatan', 'No HP', 'Status'],
+        body: sorted.map((m, i) => [i + 1, m.nia || '-', m.name, m.gender || '-', [m.pob, m.dob ? fdate(m.dob) : ''].filter(Boolean).join(', ') || '-', m.gen || '-', KAT[m.category] || '-', schName(m.schoolId), regName(m.regionId), m.phone || '-', STATUS[m.status] || '-']),
+        cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { cellWidth: 27 }, 2: { cellWidth: 42, fontStyle: 'bold' }, 3: { halign: 'center', cellWidth: 9 }, 5: { halign: 'center', cellWidth: 16 } },
+        color: (i, v) => i === 10 ? (v === 'Aktif' ? PDF_OK : v === 'Nonaktif' ? PDF_RED : null) : null }
+    ]
+  });
+}
+
+// 2. Absensi satu kegiatan
+function pdfEvent(e) {
+  const st = evState(e), recs = get('attendance', e.id)?.recs || {};
+  const ps = participants(e).filter(m => U.role === 'personel' ? m.id === U.memberId : scopeMembers().some(x => x.id === m.id)).sort((a, b) => schName(a.schoolId).localeCompare(schName(b.schoolId)) || sortName(a, b));
+  const sOf = m => recs[m.id]?.s || (st === 'selesai' ? 'A' : '');
+  const cnt = k => ps.filter(m => sOf(m) === k).length;
+  const belum = ps.filter(m => !sOf(m)).length;
+  return pdfReport({
+    title: 'Daftar Hadir Kegiatan', subtitle: e.title, file: 'absensi_' + norm(e.title).replace(/[^a-z0-9]+/g, '_').slice(0, 30),
+    info: [['Nama kegiatan', e.title], ['Hari, tanggal', (pdate(e.date) ? ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][pdate(e.date).getDay()] + ', ' : '') + fdate(e.date)], ['Waktu', `${e.start || '-'} – ${e.end || '-'} WIB`], ['Lokasi', e.location || '-'], ['Peserta sasaran', targetLabel(e.target) + (e.cats?.length ? ' (' + e.cats.map(k => KAT[k]).join(', ') + ')' : '')], ['Status kegiatan', EVS[st][0]], ...(e.desc ? [['Keterangan', e.desc]] : [])],
+    summary: [['Total peserta', ps.length], ['Hadir', cnt('H')], ['Izin', cnt('I')], ['Sakit', cnt('S')], ['Tanpa keterangan', cnt('A')], ...(belum ? [['Belum tercatat', belum]] : []), ['Persentase hadir', pct(cnt('H'), ps.length)]],
+    sections: [{ heading: 'Daftar hadir peserta', head: ['No', 'Nama', 'NIA', 'Sekolah/unit', 'Kecamatan', 'Kehadiran', 'Waktu dicatat', 'Cara'],
+      body: ps.map((m, i) => { const r = recs[m.id], s = sOf(m); return [i + 1, m.name, m.nia || '-', schName(m.schoolId), regName(m.regionId), s ? ABS[s][0] : 'Belum tercatat', r ? fdt(r.t) : '-', r?.via || (s === 'A' && !r ? 'otomatis' : '-')]; }),
+      cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 5: { halign: 'center' } },
+      color: (i, v) => i === 5 ? ABS_COLOR[v] : null,
+      note: st === 'selesai' ? 'Peserta yang tidak memiliki catatan saat kegiatan selesai dihitung "Tanpa Keterangan".' : '' }],
+    signers: [['Mengetahui,', 'Ketua PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Penanggung jawab kegiatan', U?.name || '']]
+  });
+}
+
+// 3. Rekap absensi semua kegiatan (sesuai cakupan & filter laporan)
+function pdfAttendance(ms, filterText) {
+  const evs = scopeEvents().filter(e => evState(e) !== 'akan').sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const ids = new Set(ms.map(m => m.id)), per = {};
+  const rows = evs.map((e, i) => {
+    const st = evState(e), r = get('attendance', e.id)?.recs || {}, p = participants(e).filter(m => ids.has(m.id));
+    const k = { H: 0, I: 0, S: 0, A: 0 };
+    p.forEach(m => { const s = r[m.id]?.s || (st === 'selesai' ? 'A' : ''); if (s) k[s]++; const x = per[m.id] || (per[m.id] = { m, n: 0, H: 0, I: 0, S: 0, A: 0 }); x.n++; if (s) x[s]++; });
+    return [i + 1, fdate(e.date), e.title, e.location || '-', p.length, k.H, k.I, k.S, k.A, pct(k.H, p.length)];
+  });
+  const tot = i => rows.reduce((s, r) => s + r[i], 0);
+  const people = Object.values(per).sort((a, b) => sortName(a.m, b.m));
+  return pdfReport({
+    title: 'Rekapitulasi Absensi Kegiatan', subtitle: scopeLabel(), landscape: true, file: 'rekap_absensi',
+    info: [['Cakupan', scopeLabel()], ['Filter personel', filterText || 'Semua data'], ['Jumlah kegiatan', rows.length + ' kegiatan (berlangsung & selesai)']],
+    summary: [['Kegiatan', rows.length], ['Total undangan', tot(4)], ['Hadir', tot(5)], ['Izin', tot(6)], ['Sakit', tot(7)], ['Tanpa keterangan', tot(8)], ['Rata-rata hadir', pct(tot(5), tot(4))]],
+    sections: [
+      { heading: 'Rekap per kegiatan', head: ['No', 'Tanggal', 'Kegiatan', 'Lokasi', 'Peserta', 'Hadir', 'Izin', 'Sakit', 'Alpa', '% Hadir'], body: rows, foot: ['', '', 'Jumlah', '', tot(4), tot(5), tot(6), tot(7), tot(8), pct(tot(5), tot(4))], cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { cellWidth: 28 }, 2: { fontStyle: 'bold' }, 4: { halign: 'center' }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center' }, 8: { halign: 'center' }, 9: { halign: 'center', fontStyle: 'bold' } } },
+      { heading: 'Rekap kehadiran per personel', head: ['No', 'Nama', 'NIA', 'Sekolah/unit', 'Kecamatan', 'Diundang', 'Hadir', 'Izin', 'Sakit', 'Alpa', '% Hadir'], body: people.map((x, i) => [i + 1, x.m.name, x.m.nia || '-', schName(x.m.schoolId), regName(x.m.regionId), x.n, x.H, x.I, x.S, x.A, pct(x.H, x.n)]),
+        cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center' }, 8: { halign: 'center' }, 9: { halign: 'center' }, 10: { halign: 'center', fontStyle: 'bold' } },
+        color: (i, v) => i === 10 && v !== '-' ? (parseInt(v) >= 75 ? PDF_OK : parseInt(v) < 50 ? PDF_RED : PDF_WARN) : null }
+    ]
+  });
+}
+
+// 4. Keuangan iuran
+function pdfFinanceDialog(ms) {
+  const y0 = new Date().getFullYear() + '-01-01';
+  modal('Laporan keuangan (PDF)', `<form class="grid"><div class="fg"><label class="f">Dari tanggal<input type="date" name="a" value="${y0}" required></label><label class="f">Sampai tanggal<input type="date" name="b" value="${today()}" required></label></div>
+   <label class="chk"><input type="checkbox" name="arr" checked> Sertakan daftar tunggakan per personel</label>
+   <p class="small mute">Rincian pembayaran memakai tanggal bayar dalam rentang di atas. Rekap per iuran dan tunggakan menghitung seluruh pembayaran yang sudah diterima.</p>
+   <button class="btn">${ic('down')} Unduh PDF</button></form>`, (b, close) => {
+    $('form', b).onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); close(); pdfFinance(ms, fd.get('a'), fd.get('b'), !!fd.get('arr')); };
+  });
+}
+function pdfFinance(ms, from, to, withArr) {
+  const ids = new Set(ms.map(m => m.id));
+  const dues = all('dues').sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+  const pays = all('payments').filter(p => ids.has(p.memberId));
+  const inRange = pays.filter(p => p.date >= from && p.date <= to).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const ok = inRange.filter(p => p.status === 'diterima'), wait = inRange.filter(p => p.status === 'menunggu'), rej = inRange.filter(p => p.status === 'ditolak');
+  const sumP = a => a.reduce((s, p) => s + +p.amount, 0);
+  const arr = [];
+  const dueRows = dues.map((d, i) => {
+    const tg = ms.filter(m => matchTarget(m, d.target) && m.status !== 'nonaktif'); let l = 0, kurang = 0;
+    const masuk = sumP(pays.filter(p => p.dueId === d.id && p.status === 'diterima'));
+    tg.forEach(m => { const s = payStatus(d, m); if (s.lunas) l++; else { kurang += +d.amount - s.paid; if (d.dueDate <= to) arr.push([m, d, +d.amount - s.paid, s.pending]); } });
+    return [i + 1, d.name, d.period || '-', rp(d.amount), fdate(d.dueDate), tg.length, l, tg.length - l, rp(masuk), rp(kurang), masuk, kurang];
+  });
+  const byMethod = ['tunai', 'transfer'].map(k => [k === 'tunai' ? 'Tunai' : 'Transfer', ok.filter(p => p.method === k).length, rp(sumP(ok.filter(p => p.method === k)))]);
+  arr.sort((a, b) => regName(a[0].regionId).localeCompare(regName(b[0].regionId)) || sortName(a[0], b[0]));
+  const sections = [
+    { heading: 'Rekap per jenis iuran', head: ['No', 'Iuran', 'Periode', 'Nominal', 'Jatuh tempo', 'Sasaran', 'Lunas', 'Belum', 'Pemasukan', 'Kekurangan'], body: dueRows.map(r => r.slice(0, 10)), foot: ['', 'Jumlah', '', '', '', dueRows.reduce((s, r) => s + r[5], 0), dueRows.reduce((s, r) => s + r[6], 0), dueRows.reduce((s, r) => s + r[7], 0), rp(dueRows.reduce((s, r) => s + r[10], 0)), rp(dueRows.reduce((s, r) => s + r[11], 0))],
+      cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 3: { halign: 'right' }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center' }, 8: { halign: 'right' }, 9: { halign: 'right' } } },
+    { heading: `Rincian pembayaran ${fdate(from)} s.d. ${fdate(to)}`, head: ['No', 'Tanggal', 'No. kuitansi', 'Nama', 'NIA', 'Sekolah/unit', 'Iuran', 'Metode', 'Status', 'Jumlah'],
+      body: inRange.map((p, i) => { const m = get('members', p.memberId) || {}, d = get('dues', p.dueId) || {}; return [i + 1, fdate(p.date), p.receiptNo || '-', m.name || '-', m.nia || '-', schName(m.schoolId), [d.name, d.period].filter(Boolean).join(' ') || '-', p.method === 'transfer' ? 'Transfer' : 'Tunai', p.status === 'diterima' ? 'Diterima' : p.status === 'menunggu' ? 'Menunggu' : 'Ditolak', rp(p.amount)]; }),
+      foot: ['', '', '', 'Total diterima', '', '', '', '', '', rp(sumP(ok))],
+      cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { cellWidth: 30 }, 3: { fontStyle: 'bold' }, 9: { halign: 'right' } },
+      color: (i, v) => i === 8 ? (v === 'Diterima' ? PDF_OK : v === 'Menunggu' ? PDF_WARN : PDF_RED) : null },
+    { heading: 'Pemasukan menurut metode', head: ['Metode', 'Jumlah transaksi', 'Nilai'], body: byMethod, foot: ['Total', ok.length, rp(sumP(ok))], cols: { 1: { halign: 'center' }, 2: { halign: 'right' } } }
+  ];
+  if (withArr) sections.push({ heading: 'Daftar tunggakan', note: 'Personel yang belum lunas untuk iuran yang jatuh tempo sampai ' + fdate(to) + '.', head: ['No', 'Nama', 'NIA', 'Sekolah/unit', 'Kecamatan', 'Iuran', 'Jatuh tempo', 'Kekurangan', 'Keterangan'],
+    body: arr.map(([m, d, k, pend], i) => [i + 1, m.name, m.nia || '-', schName(m.schoolId), regName(m.regionId), [d.name, d.period].filter(Boolean).join(' '), fdate(d.dueDate), rp(k), pend ? 'Menunggu verifikasi' : 'Belum bayar']),
+    foot: ['', 'Jumlah', '', '', '', '', '', rp(arr.reduce((s, x) => s + x[2], 0)), ''],
+    cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 7: { halign: 'right' } },
+    color: (i, v) => i === 8 ? (v === 'Belum bayar' ? PDF_RED : PDF_WARN) : null });
+  return pdfReport({
+    title: 'Laporan Keuangan Iuran', subtitle: `Periode ${fdate(from)} s.d. ${fdate(to)}`, landscape: true, file: 'laporan_keuangan',
+    info: [['Cakupan', scopeLabel()], ['Periode', `${fdate(from)} s.d. ${fdate(to)}`], ['Personel tercakup', ms.length + ' orang']],
+    summary: [['Pemasukan diterima', rp(sumP(ok))], ['Transaksi diterima', ok.length], ['Menunggu verifikasi', rp(sumP(wait)) + ' (' + wait.length + ')'], ['Ditolak', rej.length], ['Total tunggakan', rp(arr.reduce((s, x) => s + x[2], 0))]],
+    sections,
+    signers: [['Mengetahui,', 'Ketua PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Bendahara', U?.role === 'bendahara' ? U.name : '']]
+  });
+}
 
 /* ----- Surat & arsip ----- */
 const canSeeLetter = l => isAdm() || U.role === 'sekretaris' || (l.access === 'kab' && isKab()) || l.access === 'admin';
