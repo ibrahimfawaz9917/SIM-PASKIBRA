@@ -258,12 +258,52 @@ let view = 'dashboard', param = null, tab = {}, filt = { q: '', reg: '', sch: ''
 let rq = 0;
 function schedule() { if (rq) return; rq = requestAnimationFrame(() => { rq = 0; render(); }); }
 function toast(msg, err) { const t = document.createElement('div'); t.className = 'toast' + (err ? ' err' : ''); t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 3200); }
+// Kolom isian dengan daftar pilihan (pengganti <datalist> agar pilihan langsung tampil saat diklik)
+function enhanceLists(root) {
+  $$('input[list]', root).forEach(inp => {
+    const dl = $('#' + CSS.escape(inp.getAttribute('list')), root);
+    if (!dl) return;
+    const opts = [...dl.options].map(o => ({ v: o.value, l: o.textContent.trim() }));
+    inp.removeAttribute('list'); inp.setAttribute('autocomplete', 'off'); dl.remove();
+    const wrap = document.createElement('div'); wrap.className = 'acw';
+    inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+    const box = document.createElement('div'); box.className = 'ac'; box.hidden = true; box.setAttribute('role', 'listbox'); wrap.appendChild(box);
+    let items = [], cur = -1;
+    const norm = t => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const show = () => {
+      const q = norm(inp.value).trim();
+      const exact = opts.some(o => norm(o.v) === q);
+      items = opts.filter(o => !q || exact || norm(o.v).includes(q) || norm(o.l).includes(q)).slice(0, 60);
+      cur = -1;
+      box.innerHTML = items.length ? items.map((o, i) => `<div class="aci" role="option" data-i="${i}"><b>${esc(o.v)}</b>${o.l ? `<span>${esc(o.l)}</span>` : ''}</div>`).join('')
+        + (opts.length > items.length && !q ? `<div class="acn">Ketik untuk mencari dari ${opts.length} nama…</div>` : '')
+        : '<div class="acn">Nama tidak ditemukan</div>';
+      box.hidden = false;
+    };
+    const hide = () => { box.hidden = true; };
+    const pick = i => { const o = items[i]; if (!o) return; inp.value = o.v; hide(); inp.dispatchEvent(new Event('change', { bubbles: true })); };
+    const mark = () => $$('.aci', box).forEach((d, i) => { d.classList.toggle('on', i === cur); if (i === cur) d.scrollIntoView({ block: 'nearest' }); });
+    inp.addEventListener('focus', show);
+    inp.addEventListener('click', show);
+    inp.addEventListener('input', show);
+    inp.addEventListener('blur', () => setTimeout(hide, 150));
+    inp.addEventListener('keydown', e => {
+      if (box.hidden && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { show(); e.preventDefault(); return; }
+      if (e.key === 'ArrowDown') { cur = Math.min(cur + 1, items.length - 1); mark(); e.preventDefault(); }
+      else if (e.key === 'ArrowUp') { cur = Math.max(cur - 1, 0); mark(); e.preventDefault(); }
+      else if (e.key === 'Enter' && !box.hidden && cur >= 0) { pick(cur); e.preventDefault(); }
+      else if (e.key === 'Escape' && !box.hidden) { hide(); e.stopPropagation(); }
+    });
+    box.addEventListener('mousedown', e => { const d = e.target.closest('.aci'); if (d) { e.preventDefault(); pick(+d.dataset.i); } });
+  });
+}
 function modal(title, html, onMount) {
   const m = $('#modal');
   m.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div><div class="mh"><h2>${esc(title)}</h2><button class="iconbtn" data-close aria-label="Tutup">${ic('x')}</button></div><div class="mb">${html}</div></div></div>`;
   const close = () => { m.innerHTML = ''; };
   $('[data-close]', m).onclick = close;
   $('.modal', m).onclick = e => { if (e.target.classList.contains('modal')) close(); };
+  enhanceLists($('.mb', m));
   onMount && onMount($('.mb', m), close);
   const f = $('input,select,textarea', m); f && f.focus();
   return close;
@@ -931,7 +971,7 @@ VIEWS.iuran = el => {
   const dueForm = (d = { target: { type: 'all' } }) => modal(d.id ? 'Ubah iuran' : 'Jenis & periode iuran', `<form class="grid"><div class="fg"><label class="f">Nama iuran<input type="text" name="name" value="${esc(d.name || '')}" required placeholder="mis. Iuran Anggota"></label><label class="f">Periode<input type="text" name="period" value="${esc(d.period || '')}" required placeholder="mis. Semester 1 2027"></label><label class="f">Nominal (Rp)<input type="number" name="amount" min="0" step="500" value="${esc(d.amount || '')}" required></label><label class="f">Jatuh tempo<input type="date" name="dueDate" value="${esc(d.dueDate || '')}" required></label></div>${targetFields(d.target)}<label class="chk"><input type="checkbox" name="active" ${d.active !== false ? 'checked' : ''}> Aktif (ditagihkan)</label><button class="btn">Simpan</button></form>`, (b, close) => { bindTarget(b); $('form', b).onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); const id = d.id || uid(); St.set('dues', id, { name: fd.get('name'), period: fd.get('period'), amount: +fd.get('amount'), dueDate: fd.get('dueDate'), target: readTarget(fd), active: !!fd.get('active'), createdBy: d.createdBy || U.id }); audit(d.id ? 'update' : 'create', 'dues', id, fd.get('name') + ' ' + fd.get('period')); close(); }; });
   $('#nd') && ($('#nd').onclick = () => dueForm());
   $$('[data-ed]', el).forEach(x => x.onclick = () => dueForm(get('dues', x.dataset.ed)));
-  $('#pay') && ($('#pay').onclick = () => modal('Catat pembayaran', `<form class="grid"><label class="f">Personel<input type="text" name="m" list="pml" required placeholder="Ketik nama…"><datalist id="pml">${ms.sort(sortName).map(m => `<option value="${esc(m.name)}">${esc(m.nia || '')}</option>`).join('')}</datalist></label>
+  $('#pay') && ($('#pay').onclick = () => modal('Catat pembayaran', `<form class="grid"><label class="f">Personel<input type="text" name="m" list="pml" required placeholder="Ketik nama…"><datalist id="pml">${ms.sort(sortName).map(m => `<option value="${esc(m.name)}">${esc([m.nia, schName(m.schoolId) !== '-' ? schName(m.schoolId) : ''].filter(Boolean).join(' · '))}</option>`).join('')}</datalist></label>
    <div class="fg"><label class="f">Iuran<select name="d">${dues.filter(d => d.active !== false).map(d => `<option value="${esc(d.id)}">${esc(d.name)} — ${esc(d.period)} (${rp(d.amount)})</option>`).join('')}</select></label><label class="f">Jumlah (Rp)<input type="number" name="a" min="0" required></label><label class="f">Tanggal<input type="date" name="dt" value="${today()}" required></label><label class="f">Metode<select name="me"><option value="tunai">Tunai</option><option value="transfer">Transfer</option></select></label></div>
    <label class="f">Bukti pembayaran (foto/PDF)<input type="file" name="pr" accept="image/*,.pdf"></label><label class="f">Catatan<input type="text" name="n"></label><p id="perr" class="small" style="color:var(--red)"></p><button class="btn">Simpan</button></form>`, (b, close) => {
     const dsel = $('[name=d]', b), am = $('[name=a]', b); const fill = () => { am.value = get('dues', dsel.value)?.amount || ''; }; fill(); dsel.onchange = fill;
