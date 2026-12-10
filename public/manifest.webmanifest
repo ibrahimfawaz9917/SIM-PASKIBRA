@@ -1,0 +1,12 @@
+{
+  "name": "SIM PASKIBRA Kabupaten Kuningan",
+  "short_name": "PASKIBRA",
+  "description": "Sistem Informasi Manajemen Keanggotaan dan Organisasi PASKIBRA Kabupaten Kuningan",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#142D4E",
+  "theme_color": "#142D4E",
+  "lang": "id",
+  "icons": [{ "src": "icon.png", "sizes": "148x151", "type": "image/png", "purpose": "any" }]
+}

@@ -1,0 +1,280 @@
+-- =====================================================================
+-- SIM PASKIBRA Kabupaten Kuningan — Database Supabase
+-- Jalankan SEKALI di Supabase: SQL Editor › New query › tempel › Run.
+--
+-- Data disimpan per dokumen JSON (tabel "docs") agar cocok dengan aplikasi,
+-- dan dijaga Row Level Security (RLS):
+--   * admin kecamatan hanya membaca/mengubah personel di kecamatannya,
+--   * admin sekolah hanya sekolahnya, personel hanya dirinya sendiri,
+--   * pengurus kabupaten melihat rekap lintas wilayah,
+--   * persetujuan data, iuran, surat, dan akun dibatasi sesuai peran.
+-- =====================================================================
+
+create extension if not exists pgcrypto;
+
+create table if not exists public.docs (
+  col  text not null,
+  id   text not null,
+  data jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  updated_by uuid default auth.uid(),
+  primary key (col, id)
+);
+create index if not exists docs_member_region on public.docs ((data->>'regionId')) where col = 'members';
+create index if not exists docs_member_school on public.docs ((data->>'schoolId')) where col = 'members';
+create index if not exists docs_card_token on public.docs ((data->'card'->>'token')) where col = 'members';
+
+alter table public.docs enable row level security;
+alter table public.docs replica identity full;
+
+-- ---------- Fungsi bantu hak akses ----------
+create or replace function public.me() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select data from docs
+  where col = 'users' and id = auth.uid()::text and coalesce((data->>'active')::boolean, true)
+$$;
+
+create or replace function public.my_role() returns text
+language sql stable security definer set search_path = public as $$ select me()->>'role' $$;
+
+create or replace function public.has_any_role(variadic roles text[]) returns boolean
+language sql stable security definer set search_path = public as $$ select coalesce(my_role() = any(roles), false) $$;
+
+create or replace function public.is_admin() returns boolean
+language sql stable as $$ select has_any_role('superadmin','admin_kab') $$;
+
+create or replace function public.is_kab() returns boolean
+language sql stable as $$ select has_any_role('superadmin','admin_kab','ketua','sekretaris','bendahara') $$;
+
+create or replace function public.can_manage(p_region text, p_school text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(
+    has_any_role('superadmin','admin_kab','sekretaris')
+    or (my_role() = 'admin_kec' and me()->>'regionId' = p_region)
+    or (my_role() = 'admin_sekolah' and me()->>'schoolId' = p_school), false)
+$$;
+
+create or replace function public.member_scope_ok(p_member text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select is_kab() or can_manage(d.data->>'regionId', d.data->>'schoolId') or d.id = me()->>'memberId'
+                   from docs d where d.col = 'members' and d.id = p_member), false)
+$$;
+
+create or replace function public.is_pengurus(p_member text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from docs where col = 'appointments' and data->>'memberId' = p_member)
+$$;
+
+create or replace function public.setting(k text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select data->k from docs where col = 'settings' and id = 'main'
+$$;
+
+-- Ada akun? (dipakai layar awal, boleh dipanggil tanpa login)
+create or replace function public.has_users() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from docs where col = 'users')
+$$;
+
+-- ---------- Aturan BACA ----------
+drop policy if exists docs_read on public.docs;
+create policy docs_read on public.docs for select to authenticated using (
+  case col
+    when 'members'  then is_kab() or can_manage(data->>'regionId', data->>'schoolId')
+                         or id = me()->>'memberId' or is_pengurus(id)
+    when 'payments' then member_scope_ok(data->>'memberId')
+    when 'users'    then id = auth.uid()::text or is_kab()
+    when 'letters'  then is_admin() or my_role() = 'sekretaris'
+                         or (data->>'access' = 'kab' and is_kab())
+                         or (data->>'access' = 'admin' and my_role() <> 'personel')
+    when 'audit'    then is_admin() or data->>'uid' = auth.uid()::text
+    when 'resets'   then is_admin()
+    else me() is not null
+  end
+);
+
+-- ---------- Aturan TULIS ----------
+create or replace function public.can_write(p_col text, p_id text, p_data jsonb, p_op text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(case p_col
+    when 'members'       then case when p_op = 'delete' then is_admin()
+                              else can_manage(p_data->>'regionId', p_data->>'schoolId') end
+    when 'users'         then is_admin()
+                              or (p_op = 'insert' and p_id = auth.uid()::text and not has_users()
+                                  and p_data->>'role' = 'superadmin')
+    when 'regions'       then is_admin()
+    when 'schools'       then is_admin()
+    when 'settings'      then is_admin()
+    when 'positions'     then has_any_role('superadmin','admin_kab','sekretaris')
+    when 'periods'       then has_any_role('superadmin','admin_kab','sekretaris')
+    when 'appointments'  then has_any_role('superadmin','admin_kab','sekretaris')
+    when 'dues'          then has_any_role('superadmin','bendahara')
+    when 'payments'      then has_any_role('superadmin','bendahara')
+                              or (p_op = 'insert' and p_data->>'status' = 'menunggu'
+                                  and has_any_role('admin_kec','admin_sekolah')
+                                  and member_scope_ok(p_data->>'memberId'))
+    when 'events'        then has_any_role('superadmin','admin_kab','sekretaris','admin_kec','admin_sekolah')
+    when 'attendance'    then has_any_role('superadmin','admin_kab','sekretaris','admin_kec','admin_sekolah')
+    when 'letters'       then has_any_role('superadmin','admin_kab','sekretaris')
+    when 'announcements' then case when p_op = 'insert'
+                                then has_any_role('superadmin','admin_kab','ketua','sekretaris','admin_kec')
+                                else is_admin() or p_data->>'by' = auth.uid()::text end
+    when 'audit'         then p_data->>'uid' = auth.uid()::text
+    when 'resets'        then is_admin()
+    else false end, false)
+$$;
+
+drop policy if exists docs_insert on public.docs;
+drop policy if exists docs_update on public.docs;
+drop policy if exists docs_delete on public.docs;
+create policy docs_insert on public.docs for insert to authenticated with check (can_write(col, id, data, 'insert'));
+create policy docs_update on public.docs for update to authenticated
+  using (can_write(col, id, data, 'update')) with check (can_write(col, id, data, 'update'));
+create policy docs_delete on public.docs for delete to authenticated using (can_write(col, id, data, 'delete'));
+
+-- Permintaan pemulihan akses boleh dikirim sebelum login
+drop policy if exists docs_reset_anon on public.docs;
+create policy docs_reset_anon on public.docs for insert to anon, authenticated
+  with check (col = 'resets' and coalesce((data->>'done')::boolean, false) = false);
+
+-- ---------- Penjaga persetujuan & stempel waktu ----------
+create or replace function public.docs_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.updated_at := now();
+  new.updated_by := auth.uid();
+  if new.col = 'members' and auth.uid() is not null
+     and new.data->>'vstatus' = 'disetujui'
+     and (tg_op = 'INSERT' or coalesce(old.data->>'vstatus','') <> 'disetujui') then
+    if not (is_admin()
+            or (my_role() = 'admin_kec' and coalesce((setting('kecVerify'))::text::boolean, false)
+                and me()->>'regionId' = new.data->>'regionId')) then
+      raise exception 'Tidak berwenang menyetujui data personel' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists docs_guard on public.docs;
+create trigger docs_guard before insert or update on public.docs for each row execute function public.docs_guard();
+
+-- ---------- Penggabungan JSON (agar dua admin tidak saling menimpa) ----------
+create or replace function public.jsonb_deep_merge(a jsonb, b jsonb) returns jsonb
+language sql immutable as $$
+  select case
+    when jsonb_typeof(a) = 'object' and jsonb_typeof(b) = 'object' then
+      (select coalesce(jsonb_object_agg(k,
+          case when a ? k and b ? k then public.jsonb_deep_merge(a->k, b->k)
+               when b ? k then b->k else a->k end), '{}'::jsonb)
+       from (select jsonb_object_keys(a) k union select jsonb_object_keys(b)) ks)
+    else b end
+$$;
+
+-- Dipanggil aplikasi untuk "update sebagian"; RLS tetap berlaku (security invoker)
+create or replace function public.doc_merge(p_col text, p_id text, p_patch jsonb) returns jsonb
+language plpgsql security invoker set search_path = public as $$
+declare r jsonb;
+begin
+  update docs set data = jsonb_deep_merge(data, p_patch)
+   where col = p_col and id = p_id returning data into r;
+  if r is null then
+    insert into docs(col, id, data) values (p_col, p_id, p_patch) returning data into r;
+  end if;
+  return r;
+end $$;
+
+-- ---------- Fungsi khusus ----------
+-- Verifikasi kartu dari QR, tanpa login; hanya data yang diizinkan
+create or replace function public.verify_card(p_token text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'name', m.data->>'name', 'nia', m.data->>'nia', 'category', m.data->>'category',
+    'school', (select s.data->>'name' from docs s where s.col = 'schools' and s.id = m.data->>'schoolId'),
+    'gen', m.data->>'gen', 'status', m.data->>'status', 'photo', m.data->>'photo',
+    'expires', m.data->'card'->>'expires',
+    'valid', (m.data->'card'->>'status' = 'aktif' and m.data->>'vstatus' = 'disetujui'
+              and coalesce(nullif(m.data->'card'->>'expires',''), '9999-12-31') >= to_char(now() at time zone 'Asia/Jakarta','YYYY-MM-DD')))
+  from docs m where m.col = 'members' and m.data->'card'->>'token' = p_token and length(p_token) >= 12
+$$;
+
+-- Tandai pengumuman sudah dibaca oleh akun yang login
+create or replace function public.mark_read(p_id text) returns void
+language sql security definer set search_path = public as $$
+  update docs set data = jsonb_set(data, '{reads}', coalesce(data->'reads','{}'::jsonb)
+         || jsonb_build_object(auth.uid()::text, to_char(now() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
+  where col = 'announcements' and id = p_id and me() is not null
+$$;
+
+-- Catat waktu masuk terakhir
+create or replace function public.touch_login() returns void
+language sql security definer set search_path = public as $$
+  update docs set data = data || jsonb_build_object('lastLogin', to_char(now() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+  where col = 'users' and id = auth.uid()::text
+$$;
+
+-- Absensi mandiri lewat QR kegiatan: token, masa berlaku, waktu, dan peserta diperiksa di server
+create or replace function public.self_checkin(p_token text) returns text
+language plpgsql security definer set search_path = public as $$
+declare e record; m record; mid text := me()->>'memberId'; nowj timestamp := now() at time zone 'Asia/Jakarta';
+begin
+  select * into e from docs where col = 'events' and data->'qr'->>'token' = p_token and length(p_token) >= 12;
+  if e is null then return 'Kode QR kegiatan tidak dikenal.'; end if;
+  if (e.data->'qr'->>'expires')::timestamptz < now() then return 'Kode QR kegiatan sudah kedaluwarsa.'; end if;
+  if nowj < ((e.data->>'date') || ' ' || (e.data->>'start'))::timestamp
+     or nowj > ((e.data->>'date') || ' ' || (e.data->>'end'))::timestamp then
+    return 'Kegiatan belum dimulai atau sudah selesai.'; end if;
+  if mid is null or mid = '' then return 'Akun ini tidak terhubung dengan data personel.'; end if;
+  select * into m from docs where col = 'members' and id = mid;
+  if m is null or m.data->>'vstatus' <> 'disetujui' then return 'Data personel belum disetujui.'; end if;
+  if not (case coalesce(e.data->'target'->>'type','all')
+            when 'all' then true
+            when 'region' then m.data->>'regionId' = e.data->'target'->>'val'
+            when 'school' then m.data->>'schoolId' = e.data->'target'->>'val'
+            when 'cat' then m.data->>'category' = e.data->'target'->>'val'
+            when 'gen' then m.data->>'gen' = e.data->'target'->>'val'
+            else true end)
+     or (jsonb_array_length(coalesce(e.data->'cats','[]')) > 0 and not (e.data->'cats') ? (m.data->>'category')) then
+    return 'Anda tidak terdaftar sebagai peserta kegiatan ini.'; end if;
+  insert into docs(col, id, data) values ('attendance', e.id, '{"recs":{}}')
+    on conflict (col, id) do nothing;
+  update docs set data = jsonb_set(data, array['recs', mid], jsonb_build_object(
+      's','H','t', to_char(now() at time zone 'utc','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'by', auth.uid()::text,'via','qr-kegiatan'))
+   where col = 'attendance' and id = e.id;
+  return 'OK';
+end $$;
+
+-- Admin mengatur ulang kata sandi akun lain (pemulihan akses)
+create or replace function public.admin_set_password(p_uid uuid, p_password text) returns void
+language plpgsql security definer set search_path = public, auth, extensions as $$
+begin
+  if not is_admin() then raise exception 'Tidak berwenang' using errcode = '42501'; end if;
+  if length(p_password) < 8 then raise exception 'Kata sandi minimal 8 karakter'; end if;
+  update auth.users set encrypted_password = crypt(p_password, gen_salt('bf')), updated_at = now() where id = p_uid;
+end $$;
+
+revoke all on function public.admin_set_password(uuid, text) from public, anon;
+grant execute on function public.has_users(), public.verify_card(text) to anon, authenticated;
+grant execute on function public.mark_read(text), public.touch_login(), public.self_checkin(text),
+  public.doc_merge(text, text, jsonb), public.admin_set_password(uuid, text) to authenticated;
+grant select, insert, update, delete on public.docs to authenticated;
+grant insert on public.docs to anon;
+
+-- ---------- Realtime: perubahan langsung tampil di semua perangkat ----------
+do $$ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    begin execute 'alter publication supabase_realtime add table public.docs';
+    exception when duplicate_object then null; end;
+  end if;
+end $$;
+
+-- ---------- Penyimpanan berkas (SK, surat, bukti bayar) — bucket PRIVAT ----------
+do $$ begin
+  if exists (select 1 from information_schema.schemata where schema_name = 'storage') then
+    insert into storage.buckets (id, name, public) values ('berkas', 'berkas', false) on conflict (id) do nothing;
+    execute 'drop policy if exists berkas_read on storage.objects';
+    execute 'drop policy if exists berkas_write on storage.objects';
+    execute $p$create policy berkas_read on storage.objects for select to authenticated
+             using (bucket_id = 'berkas' and public.me() is not null)$p$;
+    execute $p$create policy berkas_write on storage.objects for insert to authenticated
+             with check (bucket_id = 'berkas' and public.my_role() <> 'personel')$p$;
+  end if;
+end $$;
