@@ -1,0 +1,73 @@
+name: Build APK Android
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['android-app/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      APP_VERSION_CODE: ${{ github.run_number }}
+      APP_VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Siapkan Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME/platforms" || true
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-37" || echo "platform 37 akan dipasang otomatis oleh Gradle"
+      - name: Pasang dependensi dan sinkron Capacitor
+        working-directory: android-app
+        run: |
+          npm install --no-audit --no-fund
+          npx cap sync android
+      - name: Siapkan kunci tanda tangan (opsional)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Build APK
+        working-directory: android-app/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          if ! ./gradlew assembleRelease --no-daemon 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+            grep -nE "FAILURE|What went wrong|error:|Error|Could not|> " "$RUNNER_TEMP/build.log" | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/SIM-PASKIBRA.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SIM-PASKIBRA-apk
+          path: SIM-PASKIBRA.apk
+      - name: Terbitkan sebagai Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="apk-v1.0.${{ github.run_number }}"
+          gh release create "$TAG" SIM-PASKIBRA.apk \
+            --target "${{ github.sha }}" \
+            --title "SIM PASKIBRA Android v1.0.${{ github.run_number }}" \
+            --notes "APK Android SIM PASKIBRA Kabupaten Kuningan. Unduh SIM-PASKIBRA.apk lalu pasang di HP (izinkan instal dari sumber tidak dikenal). Aplikasi memuat https://ibrahimfawaz9917.github.io/SIM-PASKIBRA/ sehingga pembaruan fitur langsung terlihat tanpa instal ulang." \
+            --latest
