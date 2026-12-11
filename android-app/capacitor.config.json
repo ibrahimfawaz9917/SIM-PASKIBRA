@@ -1,0 +1,12 @@
+{
+  "appId": "id.paskibra.kuningan.sim",
+  "appName": "SIM PASKIBRA",
+  "webDir": "www",
+  "server": {
+    "url": "https://ibrahimfawaz9917.github.io/SIM-PASKIBRA/",
+    "allowNavigation": ["ibrahimfawaz9917.github.io"]
+  },
+  "android": {
+    "backgroundColor": "#142D4E"
+  }
+}

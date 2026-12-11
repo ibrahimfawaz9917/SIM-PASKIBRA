@@ -318,6 +318,12 @@ function go(v, p = null) { view = v; param = p; page = 0; $('#modal').innerHTML 
 
 async function save(filename, data, mime) {
   if (St.dl) { try { await St.dl.save({ filename, data }); return; } catch (e) { if (e?.code !== 'cancelled' && e?.name !== 'AbortError') toast('Unduhan dibatalkan atau ditolak', 1); return; } }
+  const CP = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins;
+  if (CP?.Filesystem && CP?.Share) {
+    // Di aplikasi Android: simpan berkas lalu tampilkan menu Bagikan/Simpan (WebView tidak mendukung unduhan biasa).
+    try { const blob = data instanceof Blob ? data : new Blob([data], { type: mime || 'application/octet-stream' }); const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(blob); }); const w = await CP.Filesystem.writeFile({ path: filename, data: b64, directory: 'CACHE' }); await CP.Share.share({ title: filename, files: [w.uri], dialogTitle: 'Simpan atau bagikan ' + filename }); } catch (e) { if (!/cancel/i.test(e?.message || '')) toast('Gagal menyimpan berkas', 1); }
+    return;
+  }
   try { const blob = data instanceof Blob ? data : new Blob([data], { type: mime || 'application/octet-stream' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click(); } catch (e) { toast('Unduhan tidak tersedia di tampilan ini', 1); }
 }
 function xlsxBlob(rows, sheet = 'Data') { const ws = XLSX.utils.json_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, sheet); const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }); return new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }); }
