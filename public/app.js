@@ -420,7 +420,7 @@ function renderShell(root) {
   <div class="foot">${St.mode === 'local' ? 'Mode lokal (data hanya di peramban ini)' : SB ? 'Tersambung ke Supabase' : 'Tersambung ke database'}<br>Satu Data • Satu Organisasi • Satu Sistem</div></aside>
   <div class="main">
    <header class="top">
-    <div class="brandm"><img src="${LOGO}" alt=""><b>PASKIBRA</b></div>
+    <div class="brandm"><img src="${LOGO}" alt=""><div><b>PASKIBRA</b><span>Kabupaten Kuningan</span></div></div>
     ${U.role !== 'personel' ? `<div class="search">${ic('search')}<input type="search" id="gs" placeholder="Cari personel (nama, NIA, sekolah)…" aria-label="Pencarian cepat" autocomplete="off"><div class="sres hide" id="gsr"></div></div>` : '<div style="flex:1"></div>'}
     <div style="margin-left:auto" class="row">
      <button class="iconbtn" data-go="pengumuman" aria-label="Notifikasi">${ic('bell')}${(un + (isKab() || U.role === 'admin_kec' ? pend : 0)) ? `<span class="dot">${un + (isKab() || U.role === 'admin_kec' ? pend : 0)}</span>` : ''}</button>
@@ -428,7 +428,7 @@ function renderShell(root) {
     </div>
    </header>
    ${St.mode === 'local' ? '<div style="padding:10px clamp(14px,3vw,28px) 0"><div class="banner">Database bersama tidak tersedia di tampilan ini, jadi data disimpan di peramban ini saja. Buka aplikasi dari tautan claude.ai dalam keadaan masuk agar data tersimpan bersama.</div></div>' : ''}
-   <main class="content" id="view"></main>
+   <main class="content${view === 'dashboard' ? ' home' : ''}" id="view"></main>
   </div>
   <nav class="bnav">${mob.map(([k, l, i]) => `<button class="${view === k ? 'on' : ''}" data-go="${k}">${ic(i)}<span>${l}</span></button>`).join('')}</nav>
   </div>`;
@@ -647,6 +647,18 @@ function renderCheckin(root, tok) {
 /* ---------- VIEWS ---------- */
 const VIEWS = {};
 
+/* Beranda gaya m-banking: sapaan, kartu ringkasan, menu cepat */
+const greet = () => { const h = new Date().getHours(); return h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam'; };
+function heroHtml(sub, btn) {
+  return `<section class="hero"><div class="hi"><div><span>${greet()},</span><h1>${esc(U.name)}</h1><span class="chip">${esc(sub)}</span></div>${btn || ''}</div></section>`;
+}
+function quickMenu(extra) {
+  const pend = pendingCount(), un = unreadAnn();
+  const items = (extra || []).concat(MENU.filter(m => m[3]() && m[0] !== 'dashboard').map(([k, l, i]) => ({ k, l: { 'Kegiatan & Absensi': 'Kegiatan', 'Kartu Digital': 'Kartu Digital', 'Surat & Arsip': 'Surat & Arsip' }[l] || l, i, n: k === 'personel' ? pend : k === 'pengumuman' ? un : 0 })));
+  return `<section class="card qm"><h2>Menu</h2><div class="qg">${items.map(x => `<button class="qi${x.pri ? ' pri' : ''}" data-q="${x.k}"><i>${ic(x.i)}</i>${esc(x.l)}${x.n ? `<span class="cnt">${x.n}</span>` : ''}</button>`).join('')}</div></section>`;
+}
+function bindQuick(el) { $$('[data-q]', el).forEach(b => b.onclick = () => b.dataset.q === '_add' ? go('form') : go(b.dataset.q)); }
+
 VIEWS.dashboard = el => {
   if (U.role === 'personel') return personelHome(el);
   const ms = scopeMembers(), off = ms.filter(official);
@@ -661,15 +673,12 @@ VIEWS.dashboard = el => {
   const evs = scopeEvents().filter(e => e.date >= today()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
   const acts = recentActivity(8);
   const max = Math.max(1, ...regRows.map(r => r[1]));
-  el.innerHTML = `<div class="ph"><div><h1>Dashboard ${isKab() ? 'Kabupaten' : ''}</h1><p class="mute">${esc(scopeLabel())} · ${fdate(today())}</p></div>${can.addMember() ? `<button class="btn gold" id="add">${ic('plus')} Tambah personel</button>` : ''}</div>
+  const n = v => v.toLocaleString('id-ID');
+  el.innerHTML = `${heroHtml(ROLES[U.role] + ' · ' + scopeLabel(), can.addMember() ? `<button class="hbtn" id="add">${ic('plus')}Tambah</button>` : '')}
+  <section class="sum"><span class="lbl">Total personel ${isKab() ? 'Kabupaten Kuningan' : esc(scopeLabel())}</span><b class="big">${n(off.length)}<small>orang</small></b><span class="small mute">Data disetujui per ${fdate(today())}</span>
+   <div class="sub"><div><b>${n(act)}</b><span>Anggota aktif</span></div><div><b>${n(cnt('alumni'))}</b><span>Alumni</span></div><div><b>${n(cnt('pelatih') + cnt('pembina'))}</b><span>Pelatih / Pembina</span></div><div class="alert" role="button" tabindex="0" id="pendc"><b>${pend}</b><span>Menunggu verifikasi ›</span></div></div></section>
   ${isAdm() && pendingUsers().length ? `<div class="banner row" style="justify-content:space-between"><span><b>${pendingUsers().length} pendaftaran akun baru</b> menunggu persetujuan Anda.</span><button class="btn sm" id="gopend">Periksa sekarang</button></div>` : ''}
-  <div class="stats">
-   <div class="stat hl"><span>Total personel</span><b>${off.length.toLocaleString('id-ID')}</b><span>data disetujui</span></div>
-   <div class="stat"><span>Anggota aktif</span><b>${act.toLocaleString('id-ID')}</b></div>
-   <div class="stat"><span>Alumni</span><b>${cnt('alumni').toLocaleString('id-ID')}</b></div>
-   <div class="stat"><span>Pelatih / Pembina</span><b>${(cnt('pelatih') + cnt('pembina')).toLocaleString('id-ID')}</b></div>
-   <div class="stat warn" role="button" tabindex="0" id="pendc" style="cursor:pointer"><span>Menunggu verifikasi</span><b>${pend}</b></div>
-  </div>
+  ${quickMenu(can.addMember() ? [{ k: '_add', l: 'Tambah Personel', i: 'plus', pri: 1 }] : [])}
   <div class="grid g2">
    <section class="card"><h2>Pertumbuhan personel</h2><p class="small mute" style="margin:2px 0 0">Jumlah kumulatif berdasarkan tanggal bergabung</p>
     <div class="cols">${growth.map(([yr, v]) => `<div><span>${v}</span><i class="${yr === y ? 'cur' : ''}" style="height:${(v / gmax * 100).toFixed(1)}%"></i><span class="mute">${yr}</span></div>`).join('')}</div></section>
@@ -681,6 +690,7 @@ VIEWS.dashboard = el => {
   $('#gopend') && ($('#gopend').onclick = () => { tab.set = 'pengguna'; go('pengaturan'); });
   $('#add') && ($('#add').onclick = () => go('form'));
   $('#pendc').onclick = () => { filt = { ...filt, vs: 'menunggu' }; go('personel'); };
+  bindQuick(el);
   $$('[data-ev]', el).forEach(b => b.onclick = () => go('event', b.dataset.ev));
 };
 function recentActivity(n) { return all('audit').flatMap(d => (d.entries || []).map(e => ({ ...e, uname: d.uname }))).filter(e => !['login', 'logout', 'export'].includes(e.a)).sort((a, b) => b.t.localeCompare(a.t)).slice(0, n); }
@@ -693,12 +703,15 @@ function personelHome(el) {
   const m = get('members', U.memberId);
   const anns = myAnnouncements().slice(0, 3);
   const evs = m ? all('events').filter(e => participants(e).some(p => p.id === m.id) && e.date >= today()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4) : [];
-  el.innerHTML = `<div class="ph"><div><h1>Halo, ${esc(U.name.split(' ')[0])}</h1><p class="mute">${esc(m ? (KAT[m.category] + ' · ' + schName(m.schoolId)) : 'Akun belum terhubung ke data personel')}</p></div></div>
+  el.innerHTML = `${heroHtml(m ? (KAT[m.category] + ' · ' + schName(m.schoolId)) : 'Akun belum terhubung ke data personel', '')}
+  <section class="sum"><span class="lbl">Nomor Induk Anggota</span><b class="big" style="font-size:24px">${esc(m?.nia || 'Belum ada NIA')}</b><span class="small mute">${m ? esc(regName(m.regionId)) : 'Hubungi admin sekolah/unit Anda'}</span>
+   <div class="sub"><div><b>${evs.length}</b><span>Agenda mendatang</span></div><div><b>${unreadAnn()}</b><span>Info belum dibaca</span></div><div><b>${m ? esc(m.gen || '-') : '-'}</b><span>Angkatan</span></div><div><b style="font-size:15px">${m ? esc((m.status || '-').replace(/^./, c => c.toUpperCase())) : '-'}</b><span>Status</span></div></div></section>
+  ${quickMenu()}
   <div class="grid g2"><section class="card">${m ? cardHtml(m) : '<div class="empty">Kartu belum tersedia</div>'}</section>
   <section class="card"><h2>Agenda saya</h2><div class="list">${evs.map(evLi).join('') || '<div class="empty">Tidak ada agenda mendatang</div>'}</div></section>
   <section class="card"><h2>Pengumuman terbaru</h2><div class="list">${anns.map(a => `<div class="li"><div><b>${esc(a.title)}</b><br><span class="small mute">${fdt(a.date)}</span></div></div>`).join('') || '<div class="empty">Belum ada pengumuman</div>'}</div></section>
   ${m && cfg().duesEnabled ? `<section class="card"><h2>Iuran saya</h2>${myDues(m)}</section>` : ''}</div>`;
-  mountCards(el);
+  mountCards(el); bindQuick(el);
   $$('[data-ev]', el).forEach(b => b.onclick = () => go('event', b.dataset.ev));
 }
 
