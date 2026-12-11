@@ -69,5 +69,5 @@ jobs:
           gh release create "$TAG" SIM-PASKIBRA.apk \
             --target "${{ github.sha }}" \
             --title "SIM PASKIBRA Android v1.0.${{ github.run_number }}" \
-            --notes "APK Android SIM PASKIBRA Kabupaten Kuningan. Unduh SIM-PASKIBRA.apk lalu pasang di HP (izinkan instal dari sumber tidak dikenal). Aplikasi memuat https://ibrahimfawaz9917.github.io/SIM-PASKIBRA/ sehingga pembaruan fitur langsung terlihat tanpa instal ulang." \
+            --notes "APK Android SIM PASKIBRA Kabupaten Kuningan. Unduh SIM-PASKIBRA.apk lalu pasang di HP (izinkan instal dari sumber tidak dikenal). Aplikasi memuat https://paskibrakuningan.my.id/ sehingga pembaruan fitur langsung terlihat tanpa instal ulang." \
             --latest
