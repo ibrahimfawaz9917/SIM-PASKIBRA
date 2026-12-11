@@ -960,28 +960,79 @@ function cardHtml(m) {
 }
 const imgCache = {};
 const loadImg = src => imgCache[src] || (imgCache[src] = new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; }));
+// Motif sayap garuda (siluet dekoratif, bukan Lambang Negara Garuda Pancasila)
+function drawWings(x, cx, cy, s, fill, alpha = 1) {
+  if (alpha < 1) { const o = document.createElement('canvas'); o.width = x.canvas.width; o.height = x.canvas.height; drawWings(o.getContext('2d'), cx, cy, s, fill, 1); x.save(); x.globalAlpha = alpha; x.drawImage(o, 0, 0); x.restore(); return; }
+  x.save(); x.fillStyle = fill; x.translate(cx, cy); x.scale(s, s);
+  const feather = (px, py, ang, len, wid) => { x.save(); x.translate(px, py); x.rotate(ang); x.beginPath(); x.moveTo(-wid * .5, 0); x.quadraticCurveTo(-wid * .62, -len * .6, 0, -len); x.quadraticCurveTo(wid * .62, -len * .6, wid * .5, 0); x.closePath(); x.fill(); x.restore(); };
+  for (const side of [-1, 1]) {
+    x.save(); x.scale(side, 1);
+    const N = 11;
+    for (let i = 0; i < N; i++) { const t = i / (N - 1); const px = 16 + 118 * t, py = -4 - 44 * Math.pow(t, 1.3); feather(px, py, 0.1 + 0.95 * t, 58 + 44 * Math.sin(Math.PI * Math.min(1, t * 1.15)) - 18 * t, 15); }
+    for (let i = 0; i < 8; i++) { const t = i / 7; const px = 14 + 92 * t, py = 6 - 30 * Math.pow(t, 1.3); feather(px, py, 0.35 + 0.9 * t, 30 + 10 * Math.sin(Math.PI * t), 13); }
+    x.restore();
+  }
+  for (let i = -3; i <= 3; i++) feather(i * 5, 34, Math.PI + i * 0.22, 54 - Math.abs(i) * 5, 13);
+  x.beginPath(); x.ellipse(0, 8, 17, 32, 0, 0, Math.PI * 2); x.fill();
+  x.beginPath(); x.ellipse(0, -26, 11, 13, 0, 0, Math.PI * 2); x.fill();
+  x.beginPath(); x.moveTo(6, -31); x.quadraticCurveTo(22, -29, 17, -19); x.lineTo(7, -21); x.fill();
+  x.restore();
+}
+function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
 async function drawCard(cv, m) {
   const x = cv.getContext('2d'), W = cv.width, H = cv.height;
-  x.fillStyle = '#142D4E'; x.fillRect(0, 0, W, H);
-  x.fillStyle = '#1b3a63'; x.beginPath(); x.moveTo(W * .55, 0); x.lineTo(W, 0); x.lineTo(W, H); x.lineTo(W * .38, H); x.fill();
-  x.fillStyle = '#B92332'; x.fillRect(0, 0, W, 16); x.fillStyle = '#fff'; x.fillRect(0, 16, W, 16); x.fillStyle = '#C7A34B'; x.fillRect(0, H - 14, W, 14);
+  const RED = '#C8102E', DRED = '#8E0F22', GOLD = '#C7A34B', INK = '#1F2937';
+  const F = (w, s) => `${w} ${s}px "Plus Jakarta Sans",sans-serif`;
+  // Latar putih + motif garis halus
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+  x.save(); x.strokeStyle = 'rgba(200,16,46,.05)'; x.lineWidth = 2; for (let i = -H; i < W; i += 26) { x.beginPath(); x.moveTo(i, H); x.lineTo(i + H, 0); x.stroke(); } x.restore();
+  // Watermark sayap garuda di tengah bawah
+  drawWings(x, W * .6, H * .62, 2.2, RED, .07);
+  // Kepala kartu merah dengan tepi gelombang
+  const hb = 178;
+  const g = x.createLinearGradient(0, 0, W, 0); g.addColorStop(0, DRED); g.addColorStop(.55, RED); g.addColorStop(1, '#E0263F');
+  x.fillStyle = g; x.beginPath(); x.moveTo(0, 0); x.lineTo(W, 0); x.lineTo(W, hb - 34); x.bezierCurveTo(W * .72, hb + 30, W * .38, hb - 46, 0, hb + 4); x.closePath(); x.fill();
+  // garis emas mengikuti gelombang
+  x.strokeStyle = GOLD; x.lineWidth = 5; x.beginPath(); x.moveTo(W, hb - 22); x.bezierCurveTo(W * .72, hb + 42, W * .38, hb - 34, 0, hb + 16); x.stroke();
+  // Sayap garuda emas di kanan atas
+  drawWings(x, W - 150, 92, .72, GOLD);
+  // Logo
   const logo = await loadImg(LOGO);
-  x.fillStyle = '#fff'; x.beginPath(); x.arc(92, 106, 54, 0, 7); x.fill(); if (logo) x.drawImage(logo, 46, 60, 92, 92);
-  x.fillStyle = '#fff'; x.font = '800 40px "Plus Jakarta Sans",sans-serif'; x.fillText('KARTU TANDA ANGGOTA', 164, 98);
-  x.fillStyle = '#C7A34B'; x.font = '600 26px "Plus Jakarta Sans",sans-serif'; x.fillText('PASKIBRA KABUPATEN KUNINGAN', 164, 136);
-  const px = 50, py = 196, pw = 230, ph = 290;
-  x.fillStyle = '#C7A34B'; x.fillRect(px - 6, py - 6, pw + 12, ph + 12);
+  x.save(); x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = 10; x.fillStyle = '#fff'; x.beginPath(); x.arc(96, 92, 62, 0, 7); x.fill(); x.restore();
+  x.strokeStyle = GOLD; x.lineWidth = 4; x.beginPath(); x.arc(96, 92, 62, 0, 7); x.stroke();
+  if (logo) { x.save(); x.beginPath(); x.arc(96, 92, 58, 0, 7); x.clip(); x.drawImage(logo, 44, 40, 104, 104); x.restore(); }
+  // Judul
+  x.fillStyle = '#fff'; x.font = F(800, 42); x.fillText('KARTU TANDA ANGGOTA', 178, 84);
+  x.fillStyle = '#FFE7A3'; x.font = F(700, 25); x.fillText('PASKIBRA KABUPATEN KUNINGAN', 180, 122);
+  x.fillStyle = 'rgba(255,255,255,.8)'; x.font = F(500, 17); x.fillText('Satu Data · Satu Organisasi · Satu Sistem', 180, 150);
+  // Foto
+  const px = 54, py = 222, pw = 226, ph = 282;
+  x.save(); x.shadowColor = 'rgba(0,0,0,.18)'; x.shadowBlur = 14; x.fillStyle = RED; roundRect(x, px - 9, py - 9, pw + 18, ph + 18, 14); x.fill(); x.restore();
+  x.fillStyle = '#fff'; roundRect(x, px - 3, py - 3, pw + 6, ph + 6, 9); x.fill();
+  x.save(); roundRect(x, px, py, pw, ph, 7); x.clip();
   const ph0 = m.photo && /^data:image\//.test(m.photo) ? await loadImg(m.photo) : null;
-  if (ph0) { const s = Math.max(pw / ph0.width, ph0.height ? ph / ph0.height : 1); const sw = pw / s, sh = ph / s; x.drawImage(ph0, (ph0.width - sw) / 2, (ph0.height - sh) / 2, sw, sh, px, py, pw, ph); }
-  else { x.fillStyle = '#dfe5ec'; x.fillRect(px, py, pw, ph); x.fillStyle = '#142D4E'; x.font = '800 90px sans-serif'; x.textAlign = 'center'; x.fillText(initials(m.name), px + pw / 2, py + ph / 2 + 30); x.textAlign = 'left'; }
-  const tx = 316; let ty = 232;
-  x.fillStyle = '#fff'; x.font = '800 40px "Plus Jakarta Sans",sans-serif';
-  let nm = m.name.toUpperCase(); while (x.measureText(nm).width > 420 && nm.length > 4) nm = nm.slice(0, -2) + '…'; x.fillText(nm, tx, ty);
-  ty += 44; x.fillStyle = '#C7A34B'; x.font = '700 30px "Plus Jakarta Sans",sans-serif'; x.fillText(m.nia || '-', tx, ty);
+  if (ph0) { const s = Math.max(pw / ph0.width, ph / ph0.height); const sw = pw / s, sh = ph / s; x.drawImage(ph0, (ph0.width - sw) / 2, (ph0.height - sh) / 2, sw, sh, px, py, pw, ph); }
+  else { const gg = x.createLinearGradient(0, py, 0, py + ph); gg.addColorStop(0, '#fde8eb'); gg.addColorStop(1, '#f6f7f9'); x.fillStyle = gg; x.fillRect(px, py, pw, ph); x.fillStyle = RED; x.font = '800 92px sans-serif'; x.textAlign = 'center'; x.fillText(initials(m.name), px + pw / 2, py + ph / 2 + 32); x.textAlign = 'left'; }
+  x.restore();
+  // Nama & NIA
+  const tx = 320; let ty = 252;
+  x.fillStyle = DRED; x.font = F(800, 38);
+  let nm = m.name.toUpperCase(); while (x.measureText(nm).width > 410 && nm.length > 4) nm = nm.slice(0, -2) + '…'; x.fillText(nm, tx, ty);
+  ty += 16; const nia = m.nia || '-'; x.font = F(700, 24); const nw = x.measureText(nia).width + 34;
+  x.fillStyle = RED; roundRect(x, tx, ty, nw, 40, 20); x.fill(); x.fillStyle = '#fff'; x.fillText(nia, tx + 17, ty + 28);
+  // Rincian
   const rows = [['Kategori', KAT[m.category]], ['Sekolah/Unit', schName(m.schoolId)], ['Angkatan', String(m.gen || '-')], ['Berlaku s.d.', m.card.expires ? fdate(m.card.expires) : 'Selama aktif']];
-  ty += 26; rows.forEach(([k, v]) => { ty += 44; x.fillStyle = '#9fb2c9'; x.font = '500 20px "Plus Jakarta Sans",sans-serif'; x.fillText(k, tx, ty - 20); x.fillStyle = '#fff'; x.font = '600 25px "Plus Jakarta Sans",sans-serif'; let s = v || '-'; while (x.measureText(s).width > 400 && s.length > 4) s = s.slice(0, -2) + '…'; x.fillText(s, tx, ty + 6); ty += 12; });
-  qrCanvasDraw(x, verifyUrl(m.card.token), W - 236, H - 270, 200);
-  x.fillStyle = '#c9d6e6'; x.font = '500 17px "Plus Jakarta Sans",sans-serif'; x.textAlign = 'center'; x.fillText('Pindai untuk verifikasi', W - 136, H - 44); x.textAlign = 'left';
+  ty += 76; rows.forEach(([k, v]) => { x.fillStyle = '#7b8494'; x.font = F(600, 18); x.fillText(k.toUpperCase(), tx, ty); x.fillStyle = INK; x.font = F(700, 25); let s = v || '-'; while (x.measureText(s).width > 380 && s.length > 4) s = s.slice(0, -2) + '…'; x.fillText(s, tx, ty + 28); ty += 58; });
+  // QR
+  const qs = 186, qx = W - qs - 58, qy = H - qs - 92;
+  x.save(); x.shadowColor = 'rgba(0,0,0,.15)'; x.shadowBlur = 12; x.fillStyle = '#fff'; roundRect(x, qx - 14, qy - 14, qs + 28, qs + 28, 14); x.fill(); x.restore();
+  x.strokeStyle = RED; x.lineWidth = 4; roundRect(x, qx - 14, qy - 14, qs + 28, qs + 28, 14); x.stroke();
+  qrCanvasDraw(x, verifyUrl(m.card.token), qx, qy, qs);
+  x.fillStyle = '#6b7280'; x.font = F(600, 16); x.textAlign = 'center'; x.fillText('Pindai untuk verifikasi', qx + qs / 2, qy + qs + 40); x.textAlign = 'left';
+  // Pita bendera merah-putih + emas di bawah
+  x.fillStyle = RED; x.fillRect(0, H - 30, W, 15); x.fillStyle = '#fff'; x.fillRect(0, H - 15, W, 15);
+  x.fillStyle = GOLD; x.fillRect(0, H - 33, W, 3);
+  x.strokeStyle = '#e5e7eb'; x.lineWidth = 2; x.strokeRect(1, H - 15, W - 2, 14);
 }
 function mountCards(el) {
   $$('canvas[data-card]', el).forEach(cv => drawCard(cv, get('members', cv.dataset.card)));
