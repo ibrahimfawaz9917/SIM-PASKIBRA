@@ -89,6 +89,7 @@ create policy docs_read on public.docs for select to authenticated using (
                          or (data->>'access' = 'admin' and my_role() <> 'personel')
     when 'audit'    then is_admin() or data->>'uid' = auth.uid()::text
     when 'resets'   then is_admin()
+    when 'cash'     then is_kab()
     else me() is not null
   end
 );
@@ -109,6 +110,7 @@ language sql stable security definer set search_path = public as $$
     when 'periods'       then has_any_role('superadmin','admin_kab','sekretaris')
     when 'appointments'  then has_any_role('superadmin','admin_kab','sekretaris')
     when 'dues'          then has_any_role('superadmin','bendahara')
+    when 'cash'          then has_any_role('bendahara')
     when 'payments'      then has_any_role('superadmin','bendahara')
                               or (p_op = 'insert' and p_data->>'status' = 'menunggu'
                                   and has_any_role('admin_kec','admin_sekolah')

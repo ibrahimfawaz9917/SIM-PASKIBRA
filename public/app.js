@@ -40,10 +40,11 @@ const VS = { draft: ['Draft', ''], menunggu: ['Menunggu Verifikasi', 'p-warn'], 
 const ABS = { H: ['Hadir', 'p-ok'], I: ['Izin', 'p-warn'], S: ['Sakit', 'p-gold'], A: ['Tanpa Keterangan', 'p-bad'] };
 const SURAT_KAT = ['Undangan', 'Surat Tugas', 'SK', 'Proposal', 'LPJ', 'Notulen', 'Dokumentasi', 'Pemberitahuan', 'Lainnya'];
 const AKSES = { admin: 'Semua admin', kab: 'Pengurus kabupaten', sek: 'Sekretaris & Super Admin' };
-const COLS = ['users', 'members', 'regions', 'schools', 'positions', 'periods', 'appointments', 'dues', 'payments', 'events', 'attendance', 'letters', 'announcements', 'audit', 'settings', 'resets'];
+const COLS = ['users', 'members', 'regions', 'schools', 'positions', 'periods', 'appointments', 'dues', 'payments', 'events', 'attendance', 'letters', 'announcements', 'audit', 'settings', 'resets', 'cash'];
 
 /* ---------- Ikon ---------- */
 const I = {
+  book: '<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H19v15H5.5A1.5 1.5 0 0 0 4 19.5z"/><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H19v-3"/><path d="M8 7h7M8 10.5h5"/>',
   home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14.6c2.7.1 4.6 1.8 5.4 5"/>',
   sitemap: '<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>',
@@ -202,6 +203,7 @@ const can = {
   verify: m => U && (isAdm() || (U.role === 'admin_kec' && cfg().kecVerify && m.regionId === U.regionId)),
   org: () => U && ['superadmin', 'admin_kab', 'sekretaris'].includes(U.role),
   dues: () => U && ['superadmin', 'bendahara'].includes(U.role),
+  cash: () => U && U.role === 'bendahara',
   payRecord: () => U && ['superadmin', 'bendahara', 'admin_kec', 'admin_sekolah'].includes(U.role),
   events: () => U && ['superadmin', 'admin_kab', 'sekretaris', 'admin_kec', 'admin_sekolah'].includes(U.role),
   letters: () => U && ['superadmin', 'admin_kab', 'sekretaris'].includes(U.role),
@@ -377,6 +379,7 @@ const MENU = [
   ['kepengurusan', 'Kepengurusan', 'sitemap', () => true],
   ['kartu', 'Kartu Digital', 'card', () => true],
   ['iuran', 'Iuran', 'money', () => cfg().duesEnabled],
+  ['kas', 'Buku Kas', 'book', () => isKab()],
   ['kegiatan', 'Kegiatan & Absensi', 'cal', () => true],
   ['laporan', 'Laporan', 'chart', () => U.role !== 'personel'],
   ['surat', 'Surat & Arsip', 'file', () => U.role !== 'personel' && U.role !== 'admin_sekolah'],
@@ -1436,6 +1439,103 @@ function pdfFinance(ms, from, to, withArr) {
   });
 }
 
+/* ----- Buku Kas ----- */
+const KAS_IN = ['Saldo awal', 'Donasi / sumbangan', 'Sponsor', 'Dana hibah / bantuan', 'Hasil usaha', 'Lainnya'];
+const KAS_OUT = ['Konsumsi', 'Transportasi', 'Perlengkapan / seragam', 'ATK & cetak', 'Kegiatan / latihan', 'Sewa tempat', 'Honor pelatih', 'Lainnya'];
+const KAS_IURAN = 'Iuran anggota';
+// Semua baris kas: catatan manual + penerimaan iuran (digabung per hari), urut tanggal, dengan saldo berjalan
+function kasLedger() {
+  const rows = all('cash').map(c => ({ ...c, amount: +c.amount || 0 }));
+  const byDay = {};
+  all('payments').filter(p => p.status === 'diterima').forEach(p => { const d = p.date || (p.verAt || '').slice(0, 10); (byDay[d] || (byDay[d] = [])).push(p); });
+  Object.entries(byDay).forEach(([d, ps]) => rows.push({ id: 'iuran:' + d, auto: true, date: d, type: 'masuk', cat: KAS_IURAN, desc: `Penerimaan iuran anggota (${ps.length} transaksi)`, amount: ps.reduce((s, p) => s + +p.amount, 0), pays: ps }));
+  rows.sort((a, b) => String(a.date).localeCompare(String(b.date)) || (a.cat === 'Saldo awal' ? -1 : b.cat === 'Saldo awal' ? 1 : 0) || (a.auto ? 1 : 0) - (b.auto ? 1 : 0) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  let bal = 0; rows.forEach(r => { bal += r.type === 'masuk' ? r.amount : -r.amount; r.bal = bal; });
+  return rows;
+}
+function kasFiltered(f) {
+  const all_ = kasLedger(), q = norm(f.q);
+  const before = all_.filter(r => r.date < f.from), opening = before.length ? before[before.length - 1].bal : 0;
+  const inRange = all_.filter(r => r.date >= f.from && r.date <= f.to);
+  const shown = inRange.filter(r => (!f.type || r.type === f.type) && (!f.cat || r.cat === f.cat) && (!q || norm(r.desc).includes(q) || norm(r.ref).includes(q) || norm(r.cat).includes(q)));
+  const sum = (a, t) => a.filter(r => r.type === t).reduce((s, r) => s + r.amount, 0);
+  const masuk = sum(inRange, 'masuk'), keluar = sum(inRange, 'keluar');
+  const cats = t => { const o = {}; inRange.filter(r => r.type === t).forEach(r => o[r.cat] = (o[r.cat] || 0) + r.amount); return Object.entries(o).sort((a, b) => b[1] - a[1]); };
+  return { all: all_, opening, inRange, shown, masuk, keluar, closing: opening + masuk - keluar, iuran: inRange.filter(r => r.cat === KAS_IURAN).reduce((s, r) => s + r.amount, 0), catIn: cats('masuk'), catOut: cats('keluar'), saldo: all_.length ? all_[all_.length - 1].bal : 0 };
+}
+VIEWS.kas = el => {
+  if (!isKab()) { el.innerHTML = '<div class="card empty">Tidak berwenang</div>'; return; }
+  const f = tab.kas || (tab.kas = { from: new Date().getFullYear() + '-01-01', to: today(), type: '', cat: '', q: '' });
+  const k = kasFiltered(f), w = can.cash();
+  const o = (v, l, cur) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`;
+  el.innerHTML = `<div class="ph"><div><h1>Buku Kas</h1><p class="mute">Pemasukan dan pengeluaran kas organisasi${w ? '' : ' · hanya bendahara yang dapat mencatat'}</p></div>
+   <div class="row"><button class="btn ghost" id="kx">${ic('down')} Excel</button><button class="btn ghost" id="kp">${ic('down')} PDF</button>${w ? `<button class="btn" id="kin">${ic('plus')} Pemasukan</button><button class="btn gold" id="kout">${ic('plus')} Pengeluaran</button>` : ''}</div></div>
+  <div class="stats"><div class="stat hl"><span>Saldo kas saat ini</span><b>${rp(k.saldo)}</b><span>seluruh catatan</span></div><div class="stat"><span>Pemasukan periode ini</span><b style="color:var(--ok)">${rp(k.masuk)}</b><span>${rp(k.iuran)} dari iuran</span></div><div class="stat"><span>Pengeluaran periode ini</span><b style="color:var(--red)">${rp(k.keluar)}</b></div><div class="stat"><span>Saldo akhir periode</span><b>${rp(k.closing)}</b><span>saldo awal ${rp(k.opening)}</span></div></div>
+  <div class="card filters"><label class="f" style="min-width:150px">Dari<input type="date" id="kf1" value="${esc(f.from)}"></label><label class="f" style="min-width:150px">Sampai<input type="date" id="kf2" value="${esc(f.to)}"></label>
+   <label class="f">Jenis<select id="kft">${o('', 'Semua', f.type)}${o('masuk', 'Pemasukan', f.type)}${o('keluar', 'Pengeluaran', f.type)}</select></label>
+   <label class="f">Kategori<select id="kfc">${o('', 'Semua kategori', f.cat)}${[KAS_IURAN, ...KAS_IN, ...KAS_OUT.filter(x => x !== 'Lainnya')].map(c => o(c, c, f.cat)).join('')}</select></label>
+   <label class="f">Cari<input type="search" id="kfq" placeholder="Uraian atau no. bukti" value="${esc(f.q)}"></label></div>
+  <div class="card" style="padding:6px 8px"><div class="scroll"><table class="stack"><thead><tr><th>Tanggal</th><th>Uraian</th><th class="num">Pemasukan</th><th class="num">Pengeluaran</th><th class="num">Saldo</th><th></th></tr></thead><tbody>
+   <tr><td>${fdate(f.from)}</td><td><i class="mute">Saldo awal periode</i></td><td></td><td></td><td class="num"><b>${rp(k.opening)}</b></td><td></td></tr>
+   ${k.shown.map(r => `<tr><td>${fdate(r.date)}</td><td><b>${esc(r.desc || r.cat)}</b><br><span class="small mute">${pill(r.cat, r.auto ? 'p-nav' : r.type === 'masuk' ? 'p-ok' : 'p-bad')}${r.ref ? ' · No. ' + esc(r.ref) : ''}${r.method ? ' · ' + esc(r.method) : ''}${r.proof ? ' · ' + fileLink(r.proof) : ''}</span></td><td class="num" style="color:var(--ok)">${r.type === 'masuk' ? rp(r.amount) : ''}</td><td class="num" style="color:var(--red)">${r.type === 'keluar' ? rp(r.amount) : ''}</td><td class="num">${rp(r.bal)}</td><td>${r.auto ? `<button class="btn ghost sm" data-kd="${esc(r.id)}">Rincian</button>` : w ? `<button class="btn ghost sm" data-ke="${esc(r.id)}">Ubah</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">Belum ada catatan kas pada periode ini</div></td></tr>'}
+   </tbody><tfoot><tr><th></th><th>Jumlah periode ini</th><th class="num">${rp(k.masuk)}</th><th class="num">${rp(k.keluar)}</th><th class="num">${rp(k.closing)}</th><th></th></tr></tfoot></table></div></div>
+  <div class="grid g2"><section class="card"><h2>Pemasukan per kategori</h2><table style="margin-top:8px"><tbody>${k.catIn.map(([c, v]) => `<tr><td>${esc(c)}</td><td class="num">${rp(v)}</td></tr>`).join('') || '<tr><td><div class="empty">-</div></td></tr>'}</tbody></table></section>
+   <section class="card"><h2>Pengeluaran per kategori</h2><table style="margin-top:8px"><tbody>${k.catOut.map(([c, v]) => `<tr><td>${esc(c)}</td><td class="num">${rp(v)}</td></tr>`).join('') || '<tr><td><div class="empty">-</div></td></tr>'}</tbody></table></section></div>`;
+  const upd = (key, v) => { f[key] = v; render(); };
+  $('#kf1').onchange = e => upd('from', e.target.value || f.from); $('#kf2').onchange = e => upd('to', e.target.value || f.to);
+  $('#kft').onchange = e => upd('type', e.target.value); $('#kfc').onchange = e => upd('cat', e.target.value);
+  let tm; $('#kfq').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { f.q = e.target.value; render(); const x = $('#kfq'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }, 250); };
+  $('#kin') && ($('#kin').onclick = () => kasForm({ type: 'masuk' }));
+  $('#kout') && ($('#kout').onclick = () => kasForm({ type: 'keluar' }));
+  $$('[data-ke]', el).forEach(b => b.onclick = () => kasForm(get('cash', b.dataset.ke)));
+  $$('[data-kd]', el).forEach(b => b.onclick = () => { const r = k.all.find(x => x.id === b.dataset.kd); if (!r) return; modal('Penerimaan iuran ' + fdate(r.date), `<div class="scroll"><table><thead><tr><th>Nama</th><th>Iuran</th><th>Kuitansi</th><th class="num">Jumlah</th></tr></thead><tbody>${r.pays.map(p => `<tr><td>${esc(get('members', p.memberId)?.name || '-')}</td><td>${esc([get('dues', p.dueId)?.name, get('dues', p.dueId)?.period].filter(Boolean).join(' '))}</td><td>${esc(p.receiptNo || '-')}</td><td class="num">${rp(p.amount)}</td></tr>`).join('')}</tbody><tfoot><tr><th colspan="3">Jumlah</th><th class="num">${rp(r.amount)}</th></tr></tfoot></table></div><p class="small mute">Penerimaan iuran tercatat otomatis dari menu Iuran. Untuk mengubahnya, ubah data pembayaran di menu Iuran.</p>`); });
+  const rowsX = () => [{ Tanggal: f.from, Uraian: 'Saldo awal periode', Kategori: '', Pemasukan: '', Pengeluaran: '', Saldo: k.opening }, ...k.shown.map(r => ({ Tanggal: r.date, Uraian: r.desc || r.cat, Kategori: r.cat, 'No. bukti': r.ref || '', Metode: r.method || '', Pemasukan: r.type === 'masuk' ? r.amount : '', Pengeluaran: r.type === 'keluar' ? r.amount : '', Saldo: r.bal }))];
+  $('#kx').onclick = () => exportX('buku_kas', rowsX());
+  $('#kp').onclick = () => pdfKas(f, k);
+};
+function kasForm(c) {
+  const isNew = !c.id, t = c.type, cats = t === 'masuk' ? KAS_IN : KAS_OUT;
+  modal((isNew ? 'Catat ' : 'Ubah ') + (t === 'masuk' ? 'pemasukan' : 'pengeluaran'), `<form class="grid">
+   <div class="fg"><label class="f">Tanggal<input type="date" name="date" value="${esc(c.date || today())}" required></label>
+   <label class="f">Kategori<select name="cat">${cats.map(x => `<option ${c.cat === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+   <label class="f">Jumlah (Rp)<input type="number" name="amount" min="1" step="1" value="${esc(c.amount || '')}" required></label>
+   <label class="f">Metode<select name="method">${['Tunai', 'Transfer bank'].map(x => `<option ${c.method === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
+   <label class="f">Uraian<input type="text" name="desc" value="${esc(c.desc || '')}" required maxlength="200" placeholder="${t === 'masuk' ? 'mis. Sumbangan alumni angkatan 2015' : 'mis. Konsumsi latihan gabungan'}"></label>
+   <div class="fg"><label class="f">No. bukti / nota (opsional)<input type="text" name="ref" value="${esc(c.ref || '')}" maxlength="60"></label>
+   <label class="f">Lampiran bukti (foto/PDF)<input type="file" name="proof" accept="image/*,.pdf"></label></div>
+   ${c.proof ? `<p class="small mute" style="margin:0">Bukti saat ini: ${fileLink(c.proof)}</p>` : ''}
+   <label class="f">Catatan<input type="text" name="note" value="${esc(c.note || '')}" maxlength="300"></label>
+   <p class="small mute" style="margin:0">Penerimaan iuran anggota tidak perlu dicatat di sini karena sudah masuk otomatis dari menu Iuran.</p>
+   <div class="row" style="justify-content:space-between">${!isNew ? '<button type="button" class="btn ghost" id="kdel" style="color:var(--red)">Hapus</button>' : '<span></span>'}<button class="btn">Simpan</button></div></form>`, (b, close) => {
+    $('form', b).onsubmit = async e => {
+      e.preventDefault(); const fd = new FormData(e.target); const bt = $('form button.btn:not(.ghost)', b); bt.disabled = true;
+      const pr = await uploadFile(fd.get('proof'));
+      const id = c.id || uid();
+      const rec = { type: t, date: fd.get('date'), cat: fd.get('cat'), amount: +fd.get('amount'), method: fd.get('method'), desc: fd.get('desc').trim(), ref: fd.get('ref').trim(), note: fd.get('note').trim(), proof: pr || c.proof || null, by: c.by || U.id, createdAt: c.createdAt || nowIso(), ...(isNew ? {} : { editedBy: U.id, editedAt: nowIso() }) };
+      St.set('cash', id, rec); audit(isNew ? 'create' : 'update', 'cash', id, `${t === 'masuk' ? 'pemasukan' : 'pengeluaran'} ${rp(rec.amount)} · ${rec.desc}`); close(); toast('Catatan kas disimpan');
+    };
+    $('#kdel', b) && ($('#kdel', b).onclick = async () => { close(); if (await confirmBox(`Hapus catatan "${c.desc}" sebesar ${rp(c.amount)}?`, 'Hapus')) { St.del('cash', c.id); audit('delete', 'cash', c.id, `${c.type} ${rp(c.amount)} · ${c.desc}`); toast('Catatan dihapus'); } });
+  });
+}
+function pdfKas(f, k) {
+  const flt = [f.type && (f.type === 'masuk' ? 'Pemasukan saja' : 'Pengeluaran saja'), f.cat && 'Kategori ' + f.cat, f.q && 'Pencarian "' + f.q + '"'].filter(Boolean).join(', ');
+  return pdfReport({
+    title: 'Laporan Buku Kas', subtitle: `Periode ${fdate(f.from)} s.d. ${fdate(f.to)}`, landscape: true, file: 'buku_kas',
+    info: [['Periode', `${fdate(f.from)} s.d. ${fdate(f.to)}`], ['Filter', flt || 'Semua catatan'], ['Saldo kas saat ini', rp(k.saldo)]],
+    summary: [['Saldo awal', rp(k.opening)], ['Pemasukan', rp(k.masuk)], ['Dari iuran', rp(k.iuran)], ['Pengeluaran', rp(k.keluar)], ['Saldo akhir', rp(k.closing)]],
+    sections: [
+      { heading: 'Buku kas', head: ['No', 'Tanggal', 'Uraian', 'Kategori', 'No. bukti', 'Pemasukan', 'Pengeluaran', 'Saldo'],
+        body: [['', fdate(f.from), { content: 'Saldo awal periode', styles: { fontStyle: 'italic' } }, '', '', '', '', rp(k.opening)], ...k.shown.map((r, i) => [i + 1, fdate(r.date), r.desc || r.cat, r.cat, r.ref || '-', r.type === 'masuk' ? rp(r.amount) : '', r.type === 'keluar' ? rp(r.amount) : '', rp(r.bal)])],
+        foot: ['', '', 'Jumlah periode ini', '', '', rp(k.masuk), rp(k.keluar), rp(k.closing)],
+        cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { cellWidth: 30 }, 2: { fontStyle: 'bold' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right', fontStyle: 'bold' } },
+        color: (i, v) => i === 5 && v ? PDF_OK : i === 6 && v ? PDF_RED : null },
+      { heading: 'Rekap pemasukan per kategori', head: ['Kategori', 'Jumlah'], body: k.catIn.map(([c, v]) => [c, rp(v)]), foot: ['Total pemasukan', rp(k.masuk)], cols: { 1: { halign: 'right' } } },
+      { heading: 'Rekap pengeluaran per kategori', head: ['Kategori', 'Jumlah'], body: k.catOut.map(([c, v]) => [c, rp(v)]), foot: ['Total pengeluaran', rp(k.keluar)], cols: { 1: { halign: 'right' } } }
+    ],
+    signers: [['Mengetahui,', 'Ketua PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Bendahara', U?.role === 'bendahara' ? U.name : '']]
+  });
+}
+
 /* ----- Surat & arsip ----- */
 const canSeeLetter = l => isAdm() || U.role === 'sekretaris' || (l.access === 'kab' && isKab()) || l.access === 'admin';
 VIEWS.surat = el => {
@@ -1638,7 +1738,7 @@ async function seed(prog) {
   const us = [['kabupaten', 'Admin Kabupaten', 'admin_kab', {}], ['ketua', 'Ketua (contoh)', 'ketua', {}], ['sekretaris', 'Sekretaris (contoh)', 'sekretaris', {}], ['bendahara', 'Bendahara (contoh)', 'bendahara', {}], ['kec.kuningan', 'Admin Kec. Kuningan', 'admin_kec', { regionId: rid('Kuningan') }], ['sman1kng', 'Admin SMAN 1 Kuningan', 'admin_sekolah', { schoolId: 'ssman1kuningan' }], ['anggota', anggota.name, 'personel', { memberId: anggota.id }]].map(([un, n, r, x]) => ({ id: 'u' + norm(un), username: un, name: n, role: r, salt, pass, active: true, demo: true, createdAt: nowIso(), regionId: '', schoolId: '', memberId: '', ...x }));
   const exU = new Set(all('users').map(u => u.username));
   if (SB) for (const u of us) { if (exU.has(u.username)) continue; prog && prog('Membuat akun contoh ' + u.username + '…'); try { u.id = await createAuthUser(u.username, 'paskibra123'); delete u.salt; delete u.pass; } catch (e) { exU.add(u.username); } }
-  const jobs = [['regions', regs], ['schools', schs], ['positions', pos], ['periods', [per, per0]], ['members', mem], ['appointments', appts], ['dues', dues], ['payments', pays], ['events', evs], ['attendance', att], ['letters', lets], ['announcements', anns], ['users', us.filter(u => !exU.has(u.username))]];
+  const jobs = [['regions', regs], ['schools', schs], ['positions', pos], ['periods', [per, per0]], ['members', mem], ['appointments', appts], ['dues', dues], ['payments', pays], ['cash', [{ id: 'k1', type: 'masuk', date: `${Y}-01-02`, cat: 'Saldo awal', amount: 1500000, method: 'Tunai', desc: 'Saldo kas tahun lalu', createdAt: nowIso() }, { id: 'k2', type: 'masuk', date: `${Y}-02-15`, cat: 'Donasi / sumbangan', amount: 750000, method: 'Transfer bank', desc: 'Sumbangan alumni angkatan 2015', ref: 'TRF-0215', createdAt: nowIso() }, { id: 'k3', type: 'keluar', date: `${Y}-03-10`, cat: 'Konsumsi', amount: 420000, method: 'Tunai', desc: 'Konsumsi latihan gabungan bulanan', ref: 'NOTA-031', createdAt: nowIso() }, { id: 'k4', type: 'keluar', date: `${Y}-04-05`, cat: 'Perlengkapan / seragam', amount: 980000, method: 'Transfer bank', desc: 'Pembelian 20 set atribut latihan', ref: 'INV-0405', createdAt: nowIso() }, { id: 'k5', type: 'keluar', date: `${Y}-06-20`, cat: 'ATK & cetak', amount: 175000, method: 'Tunai', desc: 'Cetak sertifikat dan map', createdAt: nowIso() }, { id: 'k6', type: 'masuk', date: `${Y}-07-01`, cat: 'Sponsor', amount: 2000000, method: 'Transfer bank', desc: 'Sponsor kegiatan HUT RI', ref: 'MOU-07', createdAt: nowIso() }, { id: 'k7', type: 'keluar', date: `${Y}-08-10`, cat: 'Kegiatan / latihan', amount: 1350000, method: 'Tunai', desc: 'Operasional latihan pengibaran 17 Agustus', createdAt: nowIso() }]], ['events', evs], ['attendance', att], ['letters', lets], ['announcements', anns], ['users', us.filter(u => !exU.has(u.username))]];
   const total = jobs.reduce((s, j) => s + j[1].length, 0); let done = 0;
   for (const [c, items] of jobs) await St.bulk(c, items, () => { done++; prog && prog(`Menyimpan data contoh ${done}/${total}…`); });
 }
