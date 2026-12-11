@@ -165,6 +165,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-size:12px}.stack td:empty{display:none}.top .search{display:none}.stat b{font-size:24px}}
 @media(prefers-reduced-motion:no-preference){.content>*{animation:rise .25s ease-out}@keyframes rise{from{opacity:0;transform:translateY(6px)}}}
 </style>
+<script>/* WebView/peramban lama (mis. tablet Android) belum mengenal light-dark(): pakai warna terang agar teks tetap terbaca */
+(function(){try{if(window.CSS&&CSS.supports&&CSS.supports('color','light-dark(#000,#fff)'))return;var st=document.querySelector('style');if(!st)return;
+var re=/light-dark\(((?:[^(),]|\([^()]*\))+),(?:[^()]|\([^()]*\))+\)/g;st.textContent=st.textContent.replace(re,'$1').replace(/color-scheme:\s*light dark/,'color-scheme:light')}catch(e){}})()</script>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
