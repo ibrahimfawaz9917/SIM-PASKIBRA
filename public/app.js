@@ -1045,6 +1045,7 @@ VIEWS.event = el => {
   ${e.desc ? `<div class="card">${esc(e.desc)}</div>` : ''}
   <div class="stats">${Object.entries(ABS).map(([k, [l]]) => `<div class="stat ${k === 'H' ? 'hl' : ''}"><span>${l}</span><b>${cnt(k)}</b></div>`).join('')}<div class="stat"><span>Total peserta</span><b>${ps.length}</b></div></div>
   ${mine && qrOk ? `<div class="card row" style="gap:20px"><div class="qrbox">${qrSvg(checkinUrl(e.qr.token))}</div><div><h2>QR absensi aktif</h2><p class="mute">Berlaku sampai ${fdt(e.qr.expires)}. Peserta yang masuk dengan akun personel memindai QR ini untuk mencatat hadir. Token hanya diterima saat kegiatan berlangsung.</p><button class="btn ghost sm" id="qx">Nonaktifkan QR</button></div></div>` : ''}
+  ${(() => { const sa = schoolAtt(ps.map(m => ({ m, s: recs[m.id]?.s || (st === 'selesai' ? 'A' : '') }))); return `<div class="card" style="padding:6px 8px"><div style="padding:10px"><h2>Rekap hadir per sekolah/unit</h2><p class="small mute">${sa.count} sekolah/unit · hadir ${sa.t.hL + sa.t.hP} orang (${sa.t.hL} laki-laki, ${sa.t.hP} perempuan)</p></div><div class="scroll"><table><thead><tr>${['Sekolah/unit', 'Peserta L', 'Peserta P', 'Hadir L', 'Hadir P', 'Jml hadir', '% Hadir'].map((h, i) => `<th class="${i ? 'num' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${sa.section.body.map(r => `<tr><td><b>${esc(r[1])}</b><br><span class="small mute">Kec. ${esc(r[2])}</span></td>${[r[3], r[4], r[6], r[7], r[8], r[12]].map(v => `<td class="num">${v}</td>`).join('')}</tr>`).join('')}</tbody><tfoot><tr><th>Jumlah</th>${[sa.t.nL, sa.t.nP, sa.t.hL, sa.t.hP, sa.t.hL + sa.t.hP, pct(sa.t.hL + sa.t.hP, sa.t.nL + sa.t.nP)].map(v => `<th class="num">${v}</th>`).join('')}</tr></tfoot></table></div></div>`; })()}
   <div class="card" style="padding:6px 8px"><div class="row" style="justify-content:space-between;padding:10px"><h2>Daftar hadir</h2><span class="row">${mine ? `<input type="search" id="aq" placeholder="Cari peserta" style="width:200px" aria-label="Cari peserta">` : ''}<button class="btn ghost sm" id="ax">${ic('down')} Excel</button><button class="btn sm" id="apdf">${ic('down')} PDF daftar hadir</button></span></div>
   <div class="scroll"><table class="stack"><thead><tr><th>Nama</th><th>Sekolah/unit</th><th>Status</th><th>Dicatat</th>${mine ? '<th>Ubah status</th>' : ''}</tr></thead><tbody id="atb">${ps.map(m => { const r = recs[m.id]; const s = r?.s || (st === 'selesai' ? 'A' : ''); return `<tr data-n="${esc(norm(m.name))}"><td><b>${esc(m.name)}</b><br><span class="small mute">${esc(m.nia || '')}</span></td><td>${esc(schName(m.schoolId))}</td><td>${s ? pill(ABS[s][0], ABS[s][1]) : '<span class="mute">Belum</span>'}</td><td class="small mute">${r ? fdt(r.t) + (r.via ? ' · ' + esc(r.via) : '') : ''}</td>${mine ? `<td><span class="row" style="flex-wrap:nowrap">${Object.keys(ABS).map(k => `<button class="btn sm ${s === k ? '' : 'ghost'}" data-m="${esc(m.id)}" data-s="${k}" title="${ABS[k][0]}">${k}</button>`).join('')}</span></td>` : ''}</tr>`; }).join('') || `<tr><td colspan="5"><div class="empty">Tidak ada peserta sesuai sasaran</div></td></tr>`}</tbody></table></div></div>`;
   $('#back').onclick = () => go('kegiatan');
@@ -1146,7 +1147,7 @@ async function pdfReport(o) {
     y = doc.lastAutoTable.finalY + 3;
   }
   if (o.summary?.length) {
-    const per = o.landscape ? 8 : 7;
+    const per = o.landscape ? 10 : 7;
     for (let i = 0; i < o.summary.length; i += per) {
       const ch = o.summary.slice(i, i + per);
       doc.autoTable({ ...base, startY: y, head: [ch.map(x => x[0])], body: [ch.map(x => String(x[1]))], headStyles: { fillColor: [233, 238, 244], textColor: [70, 80, 95], fontStyle: 'normal', fontSize: 8, halign: 'center' }, bodyStyles: { fontStyle: 'bold', fontSize: 11.5, halign: 'center', textColor: PDF_NAVY, cellPadding: 2.4 }, alternateRowStyles: {} });
@@ -1212,6 +1213,22 @@ function pdfMembers(list, filterText) {
   });
 }
 
+// Rekap kehadiran per sekolah, dipisah laki-laki (L) dan perempuan (P). items: [{ m, s }] dengan s = H/I/S/A/''
+function schoolAtt(items) {
+  const g = {};
+  items.forEach(({ m, s }) => { const k = m.schoolId || ''; const r = g[k] || (g[k] = { k, reg: m.regionId, nL: 0, nP: 0, hL: 0, hP: 0, I: 0, S: 0, A: 0 }); const sx = m.gender === 'P' ? 'P' : 'L'; r['n' + sx]++; if (s === 'H') r['h' + sx]++; else if (s) r[s]++; });
+  const rows = Object.values(g).sort((a, b) => (a.k ? schName(a.k) : 'zzz').localeCompare(b.k ? schName(b.k) : 'zzz'));
+  const t = rows.reduce((a, r) => { ['nL', 'nP', 'hL', 'hP', 'I', 'S', 'A'].forEach(x => a[x] += r[x]); return a; }, { nL: 0, nP: 0, hL: 0, hP: 0, I: 0, S: 0, A: 0 });
+  return {
+    count: rows.filter(r => r.k).length, t,
+    section: { heading: 'Rekap kehadiran per sekolah/unit', note: `Jumlah sekolah/unit: ${rows.filter(r => r.k).length}. L = laki-laki, P = perempuan.`,
+      head: ['No', 'Sekolah/unit', 'Kecamatan', 'Peserta L', 'Peserta P', 'Jml peserta', 'Hadir L', 'Hadir P', 'Jml hadir', 'Izin', 'Sakit', 'Alpa', '% Hadir'],
+      body: rows.map((r, i) => [i + 1, r.k ? schName(r.k) : 'Tanpa sekolah', regName(r.reg), r.nL, r.nP, r.nL + r.nP, r.hL, r.hP, r.hL + r.hP, r.I, r.S, r.A, pct(r.hL + r.hP, r.nL + r.nP)]),
+      foot: ['', 'Jumlah', '', t.nL, t.nP, t.nL + t.nP, t.hL, t.hP, t.hL + t.hP, t.I, t.S, t.A, pct(t.hL + t.hP, t.nL + t.nP)],
+      cols: Object.fromEntries([[0, { halign: 'center', cellWidth: 9 }], [1, { fontStyle: 'bold' }], ...[3, 4, 5, 6, 7, 9, 10, 11].map(i => [i, { halign: 'center' }]), [8, { halign: 'center', fontStyle: 'bold' }], [12, { halign: 'center', fontStyle: 'bold' }]]) }
+  };
+}
+
 // 2. Absensi satu kegiatan
 function pdfEvent(e) {
   const st = evState(e), recs = get('attendance', e.id)?.recs || {};
@@ -1219,11 +1236,13 @@ function pdfEvent(e) {
   const sOf = m => recs[m.id]?.s || (st === 'selesai' ? 'A' : '');
   const cnt = k => ps.filter(m => sOf(m) === k).length;
   const belum = ps.filter(m => !sOf(m)).length;
+  const sa = schoolAtt(ps.map(m => ({ m, s: sOf(m) })));
   return pdfReport({
     title: 'Daftar Hadir Kegiatan', subtitle: e.title, file: 'absensi_' + norm(e.title).replace(/[^a-z0-9]+/g, '_').slice(0, 30),
     info: [['Nama kegiatan', e.title], ['Hari, tanggal', (pdate(e.date) ? ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][pdate(e.date).getDay()] + ', ' : '') + fdate(e.date)], ['Waktu', `${e.start || '-'} – ${e.end || '-'} WIB`], ['Lokasi', e.location || '-'], ['Peserta sasaran', targetLabel(e.target) + (e.cats?.length ? ' (' + e.cats.map(k => KAT[k]).join(', ') + ')' : '')], ['Status kegiatan', EVS[st][0]], ...(e.desc ? [['Keterangan', e.desc]] : [])],
-    summary: [['Total peserta', ps.length], ['Hadir', cnt('H')], ['Izin', cnt('I')], ['Sakit', cnt('S')], ['Tanpa keterangan', cnt('A')], ...(belum ? [['Belum tercatat', belum]] : []), ['Persentase hadir', pct(cnt('H'), ps.length)]],
-    sections: [{ heading: 'Daftar hadir peserta', head: ['No', 'Nama', 'NIA', 'Sekolah/unit', 'Kecamatan', 'Kehadiran', 'Waktu dicatat', 'Cara'],
+    summary: [['Jumlah sekolah/unit', sa.count], ['Total peserta', ps.length], ['Hadir', cnt('H')], ['Hadir laki-laki', sa.t.hL], ['Hadir perempuan', sa.t.hP], ['Izin', cnt('I')], ['Sakit', cnt('S')], ['Tanpa keterangan', cnt('A')], ...(belum ? [['Belum tercatat', belum]] : []), ['Persentase hadir', pct(cnt('H'), ps.length)]],
+    landscape: true,
+    sections: [sa.section, { heading: 'Daftar hadir peserta', head: ['No', 'Nama', 'NIA', 'Sekolah/unit', 'Kecamatan', 'Kehadiran', 'Waktu dicatat', 'Cara'],
       body: ps.map((m, i) => { const r = recs[m.id], s = sOf(m); return [i + 1, m.name, m.nia || '-', schName(m.schoolId), regName(m.regionId), s ? ABS[s][0] : 'Belum tercatat', r ? fdt(r.t) : '-', r?.via || (s === 'A' && !r ? 'otomatis' : '-')]; }),
       cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 5: { halign: 'center' } },
       color: (i, v) => i === 5 ? ABS_COLOR[v] : null,
@@ -1235,21 +1254,23 @@ function pdfEvent(e) {
 // 3. Rekap absensi semua kegiatan (sesuai cakupan & filter laporan)
 function pdfAttendance(ms, filterText) {
   const evs = scopeEvents().filter(e => evState(e) !== 'akan').sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  const ids = new Set(ms.map(m => m.id)), per = {};
+  const ids = new Set(ms.map(m => m.id)), per = {}, items = [];
   const rows = evs.map((e, i) => {
     const st = evState(e), r = get('attendance', e.id)?.recs || {}, p = participants(e).filter(m => ids.has(m.id));
     const k = { H: 0, I: 0, S: 0, A: 0 };
-    p.forEach(m => { const s = r[m.id]?.s || (st === 'selesai' ? 'A' : ''); if (s) k[s]++; const x = per[m.id] || (per[m.id] = { m, n: 0, H: 0, I: 0, S: 0, A: 0 }); x.n++; if (s) x[s]++; });
+    p.forEach(m => { const s = r[m.id]?.s || (st === 'selesai' ? 'A' : ''); if (s) k[s]++; items.push({ m, s }); const x = per[m.id] || (per[m.id] = { m, n: 0, H: 0, I: 0, S: 0, A: 0 }); x.n++; if (s) x[s]++; });
     return [i + 1, fdate(e.date), e.title, e.location || '-', p.length, k.H, k.I, k.S, k.A, pct(k.H, p.length)];
   });
   const tot = i => rows.reduce((s, r) => s + r[i], 0);
   const people = Object.values(per).sort((a, b) => sortName(a.m, b.m));
+  const sa = schoolAtt(items); sa.section.heading = 'Rekap kehadiran per sekolah/unit (akumulasi semua kegiatan)';
   return pdfReport({
     title: 'Rekapitulasi Absensi Kegiatan', subtitle: scopeLabel(), landscape: true, file: 'rekap_absensi',
     info: [['Cakupan', scopeLabel()], ['Filter personel', filterText || 'Semua data'], ['Jumlah kegiatan', rows.length + ' kegiatan (berlangsung & selesai)']],
-    summary: [['Kegiatan', rows.length], ['Total undangan', tot(4)], ['Hadir', tot(5)], ['Izin', tot(6)], ['Sakit', tot(7)], ['Tanpa keterangan', tot(8)], ['Rata-rata hadir', pct(tot(5), tot(4))]],
+    summary: [['Kegiatan', rows.length], ['Jumlah sekolah/unit', sa.count], ['Total undangan', tot(4)], ['Hadir', tot(5)], ['Hadir laki-laki', sa.t.hL], ['Hadir perempuan', sa.t.hP], ['Izin', tot(6)], ['Sakit', tot(7)], ['Tanpa keterangan', tot(8)], ['Rata-rata hadir', pct(tot(5), tot(4))]],
     sections: [
       { heading: 'Rekap per kegiatan', head: ['No', 'Tanggal', 'Kegiatan', 'Lokasi', 'Peserta', 'Hadir', 'Izin', 'Sakit', 'Alpa', '% Hadir'], body: rows, foot: ['', '', 'Jumlah', '', tot(4), tot(5), tot(6), tot(7), tot(8), pct(tot(5), tot(4))], cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { cellWidth: 28 }, 2: { fontStyle: 'bold' }, 4: { halign: 'center' }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center' }, 8: { halign: 'center' }, 9: { halign: 'center', fontStyle: 'bold' } } },
+      sa.section,
       { heading: 'Rekap kehadiran per personel', head: ['No', 'Nama', 'NIA', 'Sekolah/unit', 'Kecamatan', 'Diundang', 'Hadir', 'Izin', 'Sakit', 'Alpa', '% Hadir'], body: people.map((x, i) => [i + 1, x.m.name, x.m.nia || '-', schName(x.m.schoolId), regName(x.m.regionId), x.n, x.H, x.I, x.S, x.A, pct(x.H, x.n)]),
         cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center' }, 8: { halign: 'center' }, 9: { halign: 'center' }, 10: { halign: 'center', fontStyle: 'bold' } },
         color: (i, v) => i === 10 && v !== '-' ? (parseInt(v) >= 75 ? PDF_OK : parseInt(v) < 50 ? PDF_RED : PDF_WARN) : null }
