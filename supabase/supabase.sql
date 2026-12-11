@@ -81,7 +81,7 @@ drop policy if exists docs_read on public.docs;
 create policy docs_read on public.docs for select to authenticated using (
   case col
     when 'members'  then is_kab() or can_manage(data->>'regionId', data->>'schoolId')
-                         or id = me()->>'memberId' or is_pengurus(id)
+                         or id = me()->>'memberId' or (is_pengurus(id) and me() is not null)
     when 'payments' then member_scope_ok(data->>'memberId')
     when 'users'    then id = auth.uid()::text or is_kab()
     when 'letters'  then is_admin() or my_role() = 'sekretaris'
@@ -279,6 +279,67 @@ to authenticated;
 
 -- Fungsi pemicu hanya dijalankan oleh trigger
 revoke execute on function public.docs_guard() from authenticated;
+
+-- ---------- Pendaftaran akun mandiri (anggota mendaftar sendiri, admin menyetujui) ----------
+-- Daftar kecamatan & sekolah untuk formulir pendaftaran (boleh dipanggil sebelum login)
+create or replace function public.reg_options() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when coalesce(setting('selfReg')::text, 'true') = 'false' then null else jsonb_build_object(
+    'regions', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', data->>'name') order by data->>'name')
+                         from docs where col = 'regions'), '[]'::jsonb),
+    'schools', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', data->>'name', 'regionId', data->>'regionId') order by data->>'name')
+                         from docs where col = 'schools'), '[]'::jsonb)) end
+$$;
+
+-- Membuat data personel (status menunggu) + akun peran personel (nonaktif) untuk pengguna yang baru mendaftar.
+-- Peran selalu 'personel' dan akun selalu nonaktif sampai disetujui admin.
+create or replace function public.self_register(p jsonb) returns text
+language plpgsql security definer set search_path = public as $$
+declare
+  v_uid text := auth.uid()::text;
+  v_un  text := lower(trim(coalesce(p->>'username', '')));
+  v_mid text := replace(gen_random_uuid()::text, '-', '');
+  v_reg text := p->>'regionId';
+  v_sch text := nullif(p->>'schoolId', '');
+  v_cat text := coalesce(nullif(p->>'category', ''), 'anggota');
+  v_name text := left(trim(coalesce(p->>'name', '')), 120);
+  v_email text;
+begin
+  if v_uid is null then raise exception 'Sesi pendaftaran tidak valid'; end if;
+  if coalesce(setting('selfReg')::text, 'true') = 'false' then raise exception 'Pendaftaran mandiri sedang ditutup oleh admin'; end if;
+  if exists (select 1 from docs where col = 'users' and id = v_uid) then raise exception 'Akun ini sudah terdaftar'; end if;
+  if v_un !~ '^[a-z0-9._-]{3,30}$' then raise exception 'Nama pengguna hanya boleh huruf kecil, angka, titik, garis bawah, atau tanda minus (3-30 karakter)'; end if;
+  select email into v_email from auth.users where id = auth.uid();
+  if split_part(coalesce(v_email, ''), '@', 1) <> v_un then raise exception 'Nama pengguna tidak sesuai dengan akun'; end if;
+  if exists (select 1 from docs where col = 'users' and data->>'username' = v_un) then raise exception 'Nama pengguna sudah dipakai'; end if;
+  if length(v_name) < 3 then raise exception 'Nama lengkap wajib diisi'; end if;
+  if not exists (select 1 from docs where col = 'regions' and id = v_reg) then raise exception 'Kecamatan tidak valid'; end if;
+  if v_sch is not null and not exists (select 1 from docs where col = 'schools' and id = v_sch) then raise exception 'Sekolah/unit tidak valid'; end if;
+  if v_cat not in ('anggota', 'alumni', 'pelatih', 'pembina') then v_cat := 'anggota'; end if;
+
+  insert into docs (col, id, data) values ('members', v_mid, jsonb_build_object(
+    'name', v_name,
+    'gender', case when p->>'gender' = 'P' then 'P' else 'L' end,
+    'pob', left(coalesce(p->>'pob', ''), 80),
+    'dob', case when coalesce(p->>'dob', '') ~ '^\d{4}-\d{2}-\d{2}$' then p->>'dob' else '' end,
+    'phone', left(coalesce(p->>'phone', ''), 30),
+    'email', left(coalesce(p->>'email', ''), 120),
+    'address', left(coalesce(p->>'address', ''), 300),
+    'gen', case when coalesce(p->>'gen', '') ~ '^\d{4}$' then to_jsonb((p->>'gen')::int) else to_jsonb(''::text) end,
+    'regionId', v_reg, 'schoolId', coalesce(v_sch, ''), 'category', v_cat,
+    'status', case when v_cat = 'alumni' then 'alumni' else 'aktif' end,
+    'joinDate', to_char(now() at time zone 'Asia/Jakarta', 'YYYY-MM-DD'),
+    'vstatus', 'menunggu', 'selfReg', true, 'createdBy', v_uid, 'createdAt', to_jsonb(now())));
+
+  insert into docs (col, id, data) values ('users', v_uid, jsonb_build_object(
+    'username', v_un, 'name', v_name, 'role', 'personel', 'memberId', v_mid,
+    'active', false, 'pending', true, 'selfReg', true, 'createdAt', to_jsonb(now())));
+  return v_mid;
+end $$;
+
+revoke execute on function public.reg_options(), public.self_register(jsonb) from public, anon;
+grant execute on function public.reg_options() to anon, authenticated;
+grant execute on function public.self_register(jsonb) to authenticated;
 
 -- ---------- Realtime: perubahan langsung tampil di semua perangkat ----------
 do $$ begin

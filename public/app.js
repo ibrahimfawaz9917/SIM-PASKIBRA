@@ -485,10 +485,11 @@ function renderSetup(root) {
 function renderLogin(root) {
   const demo = all('users').some(u => u.demo);
   root.innerHTML = `<div class="login"><div class="art"><div class="flag"></div><div class="gold"></div><div style="position:relative"><img src="${LOGO}" alt="Logo PASKIBRA Kuningan"><h1>Sistem Informasi<br>Manajemen<br>PASKIBRA Kuningan</h1><p>Pusat data anggota, alumni, pelatih, dan pembina. Satu data, satu organisasi, satu sistem.</p></div><p class="small" style="position:relative;color:#c9d6e6">Kabupaten · Kecamatan · Sekolah/Unit</p></div>
-  <form id="lf"><h2>Masuk</h2><p class="mute small" style="margin:0">Gunakan akun yang diberikan admin kabupaten.</p>
+  <form id="lf"><h2>Masuk</h2><p class="mute small" style="margin:0">Gunakan akun Anda. Anggota baru dapat mendaftar sendiri lalu menunggu persetujuan admin.</p>
   <label class="f">Nama pengguna<input type="text" name="u" required autocomplete="username"></label>
   <label class="f">Kata sandi<input type="password" name="p" required autocomplete="current-password"></label>
   <button class="btn" type="submit">Masuk</button>
+  <button class="btn gold" type="button" id="reg">Daftar akun baru</button>
   <button class="btn ghost" type="button" id="forgot">Lupa kata sandi / pemulihan akses</button>
   ${demo ? `<div class="banner">Akun contoh (kata sandi <b>paskibra123</b>): <b>kabupaten</b>, <b>ketua</b>, <b>sekretaris</b>, <b>bendahara</b>, <b>kec.kuningan</b>, <b>sman1kng</b>, <b>anggota</b>. Hapus akun contoh di Pengaturan sebelum dipakai resmi.</div>` : ''}
   <p class="small" id="lerr" style="color:var(--red)"></p></form></div>`;
@@ -500,18 +501,86 @@ function renderLogin(root) {
       if (error) { bt.disabled = false; $('#lerr').textContent = 'Nama pengguna atau kata sandi salah.'; return; }
       St.uid = data.user.id; try { await St.sbLoad(); } catch (er) { }
       const su = get('users', St.uid);
-      if (!su || su.active === false) { await St.sb.auth.signOut(); St.sbClear(); bt.disabled = false; $('#lerr').textContent = 'Akun nonaktif atau belum terdaftar di sistem.'; return; }
+      if (!su || su.active === false) { await St.sb.auth.signOut(); St.sbClear(); bt.disabled = false; $('#lerr').textContent = su?.pending ? 'Akun Anda sudah terdaftar dan sedang menunggu persetujuan admin.' : su?.rejected ? 'Pendaftaran akun Anda tidak disetujui. Hubungi admin untuk informasi lebih lanjut.' : 'Akun nonaktif atau belum terdaftar di sistem.'; return; }
       U = su; St.sb.rpc('touch_login'); audit('login', 'users', su.id); view = 'dashboard'; render(); return;
     }
     const u = all('users').find(x => x.username === fd.get('u').trim().toLowerCase());
+    if (u && u.pending && u.pass === await hash(fd.get('p'), u.salt)) { $('#lerr').textContent = 'Akun Anda sudah terdaftar dan sedang menunggu persetujuan admin.'; return; }
     if (!u || u.active === false || u.pass !== await hash(fd.get('p'), u.salt)) { $('#lerr').textContent = 'Nama pengguna atau kata sandi salah, atau akun nonaktif.'; return; }
     U = u; try { sessionStorage.setItem('simpsk_u', u.id); } catch (er) { }
     St.upd('users', u.id, { lastLogin: nowIso() }); audit('login', 'users', u.id);
     view = 'dashboard'; render();
   };
+  $('#reg').onclick = () => registerDialog();
   $('#forgot').onclick = () => modal('Pemulihan akses', `<p class="small mute">Permintaan akan diteruskan ke Super Admin / Admin Kabupaten. Admin akan mengatur ulang kata sandi Anda dan menghubungi Anda melalui kontak yang diisi.</p>
   <form id="rf" class="grid"><label class="f">Nama pengguna<input type="text" name="u" required></label><label class="f">Nomor HP / kontak<input type="tel" name="c" required></label><button class="btn">Kirim permintaan</button></form>`, (b, close) => {
     $('#rf', b).onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); const id = uid(); const rd = { username: fd.get('u').trim().toLowerCase(), contact: fd.get('c'), ts: nowIso(), done: false }; if (SB) St.sb.from('docs').insert({ col: 'resets', id, data: rd }).then(() => { }); else St.set('resets', id, rd); close(); toast('Permintaan pemulihan terkirim ke admin'); };
+  });
+}
+
+/* ---------- Pendaftaran akun mandiri ---------- */
+async function registerDialog() {
+  let opt;
+  if (SB) {
+    const { data, error } = await St.sb.rpc('reg_options');
+    if (error) return toast('Tidak dapat memuat formulir pendaftaran. Periksa koneksi lalu coba lagi.', 1);
+    if (!data) return toast('Pendaftaran mandiri sedang ditutup. Hubungi admin.', 1);
+    opt = data;
+  } else {
+    if (cfg().selfReg === false) return toast('Pendaftaran mandiri sedang ditutup. Hubungi admin.', 1);
+    opt = { regions: regionsSorted().map(r => ({ id: r.id, name: r.name })), schools: schoolsSorted().map(x => ({ id: x.id, name: x.name, regionId: x.regionId })) };
+  }
+  if (!opt.regions.length) return toast('Data kecamatan belum tersedia. Hubungi admin.', 1);
+  const y = new Date().getFullYear();
+  modal('Daftar akun baru', `<form class="grid" id="regf" autocomplete="off">
+   <p class="small mute" style="margin:0">Isi data diri dengan benar. Setelah dikirim, akun Anda menunggu persetujuan admin. Anda baru bisa masuk setelah disetujui.</p>
+   <h3 style="margin:6px 0 0">Data diri</h3>
+   <label class="f">Nama lengkap<input type="text" name="name" required minlength="3" maxlength="120"></label>
+   <div class="fg"><label class="f">Jenis kelamin<select name="gender"><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></label>
+   <label class="f">Kategori<select name="category">${Object.entries(KAT).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+   <label class="f">Tempat lahir<input type="text" name="pob" maxlength="80"></label><label class="f">Tanggal lahir<input type="date" name="dob"></label>
+   <label class="f">Nomor HP<input type="tel" name="phone" required maxlength="30" placeholder="08…"></label><label class="f">Angkatan (tahun)<input type="number" name="gen" min="1970" max="${y + 1}" value="${y}" required></label></div>
+   <label class="f">Alamat<input type="text" name="address" maxlength="300"></label>
+   <div class="fg"><label class="f">Kecamatan<select name="regionId" id="rgr" required><option value="">Pilih kecamatan…</option>${opt.regions.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select></label>
+   <label class="f">Sekolah/unit<select name="schoolId" id="rgs"><option value="">Pilih kecamatan dulu</option></select></label></div>
+   <h3 style="margin:6px 0 0">Akun untuk masuk</h3>
+   <div class="fg"><label class="f">Nama pengguna<input type="text" name="username" required pattern="[a-z0-9._\\-]{3,30}" maxlength="30" placeholder="mis. budi.santoso" autocapitalize="none" spellcheck="false"></label>
+   <label class="f">Kata sandi (min. 8 karakter)<input type="password" name="pw" required minlength="8" autocomplete="new-password"></label>
+   <label class="f">Ulangi kata sandi<input type="password" name="pw2" required minlength="8" autocomplete="new-password"></label></div>
+   <p class="small mute" style="margin:0">Nama pengguna memakai huruf kecil, angka, titik, garis bawah, atau tanda minus.</p>
+   <p id="rgerr" class="small" style="color:var(--red);margin:0"></p>
+   <button class="btn">Kirim pendaftaran</button></form>`, (b, close) => {
+    const rs = $('#rgr', b), ss = $('#rgs', b);
+    rs.onchange = () => { const l = opt.schools.filter(x => x.regionId === rs.value); ss.innerHTML = `<option value="">${rs.value ? (l.length ? 'Pilih sekolah/unit…' : 'Belum ada sekolah di kecamatan ini') : 'Pilih kecamatan dulu'}</option>` + l.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join(''); };
+    const un = $('[name=username]', b); un.oninput = () => { un.value = un.value.toLowerCase().replace(/\s+/g, '.'); };
+    $('#regf', b).onsubmit = async e => {
+      e.preventDefault(); const fd = new FormData(e.target), err = $('#rgerr', b), bt = $('#regf button.btn', b);
+      if (fd.get('pw') !== fd.get('pw2')) { err.textContent = 'Ulangan kata sandi tidak sama.'; return; }
+      const p = Object.fromEntries(['name', 'gender', 'category', 'pob', 'dob', 'phone', 'gen', 'address', 'regionId', 'schoolId', 'username'].map(k => [k, String(fd.get(k) || '').trim()]));
+      p.username = p.username.toLowerCase();
+      if (!/^[a-z0-9._-]{3,30}$/.test(p.username)) { err.textContent = 'Nama pengguna tidak valid.'; return; }
+      bt.disabled = true; err.textContent = ''; bt.textContent = 'Mengirim…';
+      try {
+        if (SB) {
+          const tmp = window.supabase.createClient(SB.supabaseUrl, SB.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'sim-reg-' + Math.random() } });
+          let { data, error } = await tmp.auth.signUp({ email: toEmail(p.username), password: fd.get('pw') });
+          if (error && /already|registered|exists/i.test(error.message)) ({ data, error } = await tmp.auth.signInWithPassword({ email: toEmail(p.username), password: fd.get('pw') }));
+          else if (!error && data.user && data.user.identities && !data.user.identities.length) ({ data, error } = await tmp.auth.signInWithPassword({ email: toEmail(p.username), password: fd.get('pw') }));
+          if (error) throw new Error(/invalid login/i.test(error.message) ? 'Nama pengguna sudah dipakai. Pilih nama pengguna lain.' : /rate limit/i.test(error.message) ? 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.' : error.message);
+          if (!data.session) throw new Error('Pendaftaran membutuhkan konfirmasi email. Minta admin mematikan "Confirm email" di Supabase.');
+          const r = await tmp.rpc('self_register', { p });
+          await tmp.auth.signOut();
+          if (r.error) throw new Error(r.error.message);
+        } else {
+          if (all('users').some(u => u.username === p.username)) throw new Error('Nama pengguna sudah dipakai. Pilih nama pengguna lain.');
+          const mid = uid(), id = uid(), salt = uid(8);
+          St.set('members', mid, { name: p.name, gender: p.gender, pob: p.pob, dob: p.dob, phone: p.phone, address: p.address, email: '', gen: +p.gen || '', regionId: p.regionId, schoolId: p.schoolId, category: p.category, status: p.category === 'alumni' ? 'alumni' : 'aktif', joinDate: today(), vstatus: 'menunggu', selfReg: true, createdAt: nowIso() });
+          St.set('users', id, { username: p.username, name: p.name, role: 'personel', memberId: mid, active: false, pending: true, selfReg: true, salt, pass: await hash(fd.get('pw'), salt), createdAt: nowIso() });
+        }
+        close();
+        modal('Pendaftaran terkirim', `<p>Terima kasih, <b>${esc(p.name)}</b>. Pendaftaran Anda sudah kami terima dengan nama pengguna <b>${esc(p.username)}</b>.</p><p class="mute">Akun Anda sedang menunggu persetujuan admin. Setelah disetujui, Anda bisa masuk dengan nama pengguna dan kata sandi yang baru dibuat.</p><button class="btn" data-close>Mengerti</button>`, (b2, c2) => { $('[data-close]', b2).onclick = c2; });
+      } catch (ex) { err.textContent = ex.message || 'Pendaftaran gagal. Coba lagi.'; bt.disabled = false; bt.textContent = 'Kirim pendaftaran'; }
+    };
   });
 }
 
@@ -584,6 +653,7 @@ VIEWS.dashboard = el => {
   const acts = recentActivity(8);
   const max = Math.max(1, ...regRows.map(r => r[1]));
   el.innerHTML = `<div class="ph"><div><h1>Dashboard ${isKab() ? 'Kabupaten' : ''}</h1><p class="mute">${esc(scopeLabel())} · ${fdate(today())}</p></div>${can.addMember() ? `<button class="btn gold" id="add">${ic('plus')} Tambah personel</button>` : ''}</div>
+  ${isAdm() && pendingUsers().length ? `<div class="banner row" style="justify-content:space-between"><span><b>${pendingUsers().length} pendaftaran akun baru</b> menunggu persetujuan Anda.</span><button class="btn sm" id="gopend">Periksa sekarang</button></div>` : ''}
   <div class="stats">
    <div class="stat hl"><span>Total personel</span><b>${off.length.toLocaleString('id-ID')}</b><span>data disetujui</span></div>
    <div class="stat"><span>Anggota aktif</span><b>${act.toLocaleString('id-ID')}</b></div>
@@ -599,6 +669,7 @@ VIEWS.dashboard = el => {
    <section class="card"><h2>Agenda mendatang</h2><div class="list">${evs.map(evLi).join('') || '<div class="empty">Belum ada agenda</div>'}</div></section>
    <section class="card"><h2>Aktivitas terbaru</h2><div class="list">${acts.map(a => `<div class="li"><span class="ava" style="width:30px;height:30px;font-size:11px">${esc(initials(a.uname))}</span><div><b style="font-size:14px">${esc(a.uname)}</b> <span class="small">${esc(actText(a))}</span><br><span class="small mute">${fdt(a.t)}</span></div></div>`).join('') || '<div class="empty">Belum ada aktivitas</div>'}</div></section>
   </div>`;
+  $('#gopend') && ($('#gopend').onclick = () => { tab.set = 'pengguna'; go('pengaturan'); });
   $('#add') && ($('#add').onclick = () => go('form'));
   $('#pendc').onclick = () => { filt = { ...filt, vs: 'menunggu' }; go('personel'); };
   $$('[data-ev]', el).forEach(b => b.onclick = () => go('event', b.dataset.ev));
@@ -700,10 +771,12 @@ function nextNia(m) {
   const max = all('members').filter(x => x.nia && x.nia.startsWith(pre)).map(x => +x.nia.slice(pre.length) || 0).reduce((a, b) => Math.max(a, b), 0);
   return pre + pad(max + 1, 4);
 }
+const pendingUsers = () => all('users').filter(u => u.pending).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
 function approve(m) {
   const patch = { vstatus: 'disetujui', vnote: '', verifiedBy: U.id, verifiedAt: nowIso() };
   if (!m.nia) patch.nia = nextNia(m);
   St.upd('members', m.id, patch); audit('approve', 'members', m.id, m.name + (patch.nia ? ' · NIA ' + patch.nia : ''));
+  if (isAdm()) all('users').filter(u => u.memberId === m.id && u.pending).forEach(u => { St.upd('users', u.id, { active: true, pending: false, approvedBy: U.id, approvedAt: nowIso() }); audit('approve', 'users', u.id, 'akun ' + u.username + ' disetujui'); });
   toast('Data disetujui' + (patch.nia ? ', NIA ' + patch.nia + ' diterbitkan' : ''));
 }
 function dupCheck(d, selfId) {
@@ -1470,12 +1543,13 @@ VIEWS.pengaturan = el => {
   const users = all('users').sort((a, b) => a.username.localeCompare(b.username));
   el.innerHTML = `<div class="ph"><div><h1>Pengaturan</h1><p class="mute">Konfigurasi sistem, akun, dan data master</p></div></div>
   <div class="tabs">${[['pengguna', 'Pengguna & hak akses'], ['wilayah', 'Kecamatan'], ['sekolah', 'Sekolah/unit'], ['kebijakan', 'Kebijakan & modul'], ['data', 'Cadangan data']].map(([k, l]) => `<button data-t="${k}" class="${t === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-  ${t === 'pengguna' ? `<div class="card" style="padding:6px 8px"><div class="row" style="justify-content:space-between;padding:10px"><h2>${users.length} akun</h2><span class="row">${users.some(u => u.demo) ? '<button class="btn ghost sm" id="deldemo">Nonaktifkan akun contoh</button>' : ''}<button class="btn sm" id="nu">${ic('plus')} Buat akun</button></span></div><div class="scroll"><table class="stack"><thead><tr><th>Nama pengguna</th><th>Nama</th><th>Peran</th><th>Cakupan</th><th>Status</th><th>Masuk terakhir</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.name)}</td><td>${esc(ROLES[u.role])}</td><td>${esc(u.role === 'admin_kec' ? regName(u.regionId) : u.role === 'admin_sekolah' ? schName(u.schoolId) : u.role === 'personel' ? (get('members', u.memberId)?.name || '-') : 'Kabupaten')}</td><td>${u.active !== false ? pill('Aktif', 'p-ok') : pill('Nonaktif', 'p-bad')}${u.demo ? ' ' + pill('Contoh', 'p-gold') : ''}</td><td class="small">${u.lastLogin ? fdt(u.lastLogin) : '-'}</td><td>${u.id !== U.id ? `<button class="btn ghost sm" data-eu="${esc(u.id)}">Ubah</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
+  ${t === 'pengguna' ? `${pendingUsers().length ? `<div class="card" style="padding:6px 8px;border-color:var(--gold)"><div style="padding:10px"><h2>${pendingUsers().length} pendaftaran menunggu persetujuan</h2><p class="small mute">Periksa data diri sebelum menyetujui. Saat disetujui, akun diaktifkan dan data personel disahkan beserta NIA-nya.</p></div><div class="scroll"><table class="stack"><thead><tr><th>Nama</th><th>Nama pengguna</th><th>Sekolah/unit</th><th>Angkatan</th><th>No HP</th><th>Daftar</th><th></th></tr></thead><tbody>${pendingUsers().map(u => { const m = get('members', u.memberId) || {}; return `<tr><td><b>${esc(u.name)}</b><br><span class="small mute">${esc(KAT[m.category] || '-')} · ${m.gender === 'P' ? 'Perempuan' : 'Laki-laki'}</span></td><td>${esc(u.username)}</td><td>${esc(schName(m.schoolId))}<br><span class="small mute">Kec. ${esc(regName(m.regionId))}</span></td><td>${esc(m.gen || '-')}</td><td>${esc(m.phone || '-')}</td><td class="small">${u.createdAt ? fdt(u.createdAt) : '-'}</td><td><span class="row" style="flex-wrap:nowrap">${m.id ? `<button class="btn ghost sm" data-pv="${esc(m.id)}">Lihat data</button>` : ''}<button class="btn sm" data-pok="${esc(u.id)}">Setujui</button><button class="btn ghost sm" data-pno="${esc(u.id)}" style="color:var(--red)">Tolak</button></span></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}<div class="card" style="padding:6px 8px"><div class="row" style="justify-content:space-between;padding:10px"><h2>${users.length} akun</h2><span class="row">${users.some(u => u.demo) ? '<button class="btn ghost sm" id="deldemo">Nonaktifkan akun contoh</button>' : ''}<button class="btn sm" id="nu">${ic('plus')} Buat akun</button></span></div><div class="scroll"><table class="stack"><thead><tr><th>Nama pengguna</th><th>Nama</th><th>Peran</th><th>Cakupan</th><th>Status</th><th>Masuk terakhir</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.name)}</td><td>${esc(ROLES[u.role])}</td><td>${esc(u.role === 'admin_kec' ? regName(u.regionId) : u.role === 'admin_sekolah' ? schName(u.schoolId) : u.role === 'personel' ? (get('members', u.memberId)?.name || '-') : 'Kabupaten')}</td><td>${u.active !== false ? pill('Aktif', 'p-ok') : u.pending ? pill('Menunggu persetujuan', 'p-warn') : u.rejected ? pill('Ditolak', 'p-bad') : pill('Nonaktif', 'p-bad')}${u.demo ? ' ' + pill('Contoh', 'p-gold') : ''}</td><td class="small">${u.lastLogin ? fdt(u.lastLogin) : '-'}</td><td>${u.id !== U.id ? `<button class="btn ghost sm" data-eu="${esc(u.id)}">Ubah</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
     : t === 'wilayah' ? masterTable('regions', 'Kecamatan', regionsSorted(), r => `${all('schools').filter(s => s.regionId === r.id).length} sekolah · ${all('members').filter(m => m.regionId === r.id).length} personel`)
     : t === 'sekolah' ? masterTable('schools', 'Sekolah/unit', schoolsSorted(), s => `Kec. ${regName(s.regionId)} · ${all('members').filter(m => m.schoolId === s.id).length} personel`)
     : t === 'kebijakan' ? `<form class="card grid" id="pol" style="max-width:720px"><h2>Kebijakan data</h2>
      <label class="chk"><input type="checkbox" name="kecVerify" ${c.kecVerify ? 'checked' : ''}> Admin kecamatan boleh menyetujui data personel di wilayahnya (persetujuan bertingkat)</label>
      <label class="chk"><input type="checkbox" name="duesEnabled" ${c.duesEnabled ? 'checked' : ''}> Gunakan modul iuran dan pembayaran</label>
+     <label class="chk"><input type="checkbox" name="selfReg" ${c.selfReg !== false ? 'checked' : ''}> Izinkan anggota mendaftar akun sendiri dari halaman masuk (akun aktif setelah disetujui admin)</label>
      <div class="fg"><label class="f">Awalan nomor induk anggota (NIA)<input type="text" name="niaPrefix" value="${esc(c.niaPrefix)}" required></label><label class="f">Masa berlaku kartu (tahun, 0 = tanpa batas)<input type="number" name="cardYears" min="0" max="10" value="${esc(c.cardYears)}"></label></div>
      <p class="small mute">Format NIA: AWALAN.TT.KK.NNNN (TT = dua digit angkatan, KK = kode kecamatan menurut urutan abjad, NNNN = nomor urut). Contoh: ${esc(c.niaPrefix)}.25.14.0007. Sesuaikan setelah format resmi disepakati pengurus.</p>
      <button class="btn">Simpan kebijakan</button></form>`
@@ -1484,9 +1558,12 @@ VIEWS.pengaturan = el => {
      <p class="small mute">Penyimpanan: ${St.mode === 'db' ? 'database bersama artefak (tersinkron antar perangkat)' : 'lokal di peramban ini'}. Jumlah dokumen: ${COLS.reduce((s, k) => s + S[k].size, 0).toLocaleString('id-ID')}.</p></div>`}`;
   $$('[data-t]', el).forEach(b => b.onclick = () => { tab.set = b.dataset.t; render(); });
   $('#nu') && ($('#nu').onclick = () => userForm());
+  $$('[data-pv]', el).forEach(b => b.onclick = () => go('detail', b.dataset.pv));
+  $$('[data-pok]', el).forEach(b => b.onclick = () => { const u = get('users', b.dataset.pok), m = u && get('members', u.memberId); if (!u) return; if (m && m.vstatus !== 'disetujui') approve(m); else { St.upd('users', u.id, { active: true, pending: false, approvedBy: U.id, approvedAt: nowIso() }); audit('approve', 'users', u.id, 'akun ' + u.username + ' disetujui'); } toast('Akun ' + u.username + ' disetujui'); });
+  $$('[data-pno]', el).forEach(b => b.onclick = async () => { const u = get('users', b.dataset.pno); if (!u || !(await confirmBox('Tolak pendaftaran ' + u.name + '? Akun tidak dapat dipakai masuk dan data personelnya dihapus.', 'Tolak'))) return; St.upd('users', u.id, { active: false, pending: false, rejected: true, rejectedBy: U.id, rejectedAt: nowIso() }); const m = get('members', u.memberId); if (m && m.vstatus !== 'disetujui') St.del('members', m.id); audit('reject', 'users', u.id, 'pendaftaran ' + u.username + ' ditolak'); toast('Pendaftaran ditolak'); });
   $$('[data-eu]', el).forEach(b => b.onclick = () => userForm(get('users', b.dataset.eu)));
   $('#deldemo') && ($('#deldemo').onclick = async () => { if (await confirmBox('Nonaktifkan semua akun contoh (kata sandi paskibra123)?')) { all('users').filter(u => u.demo && u.id !== U.id).forEach(u => St.upd('users', u.id, { active: false, demo: false })); audit('update', 'users', '', 'akun contoh dinonaktifkan'); } });
-  $('#pol') && ($('#pol').onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); St.set('settings', 'main', { kecVerify: !!fd.get('kecVerify'), duesEnabled: !!fd.get('duesEnabled'), niaPrefix: fd.get('niaPrefix').trim(), cardYears: +fd.get('cardYears') }); audit('update', 'settings', 'main', 'kebijakan'); toast('Kebijakan disimpan'); });
+  $('#pol') && ($('#pol').onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); St.set('settings', 'main', { kecVerify: !!fd.get('kecVerify'), duesEnabled: !!fd.get('duesEnabled'), selfReg: !!fd.get('selfReg'), niaPrefix: fd.get('niaPrefix').trim(), cardYears: +fd.get('cardYears') }); audit('update', 'settings', 'main', 'kebijakan'); toast('Kebijakan disimpan'); });
   $$('[data-em]', el).forEach(b => b.onclick = () => masterForm(b.dataset.c, get(b.dataset.c, b.dataset.em)));
   $('[data-nm]', el) && ($('[data-nm]', el).onclick = e => masterForm(e.currentTarget.dataset.nm));
   $('#sd') && ($('#sd').onclick = async ev => { if (!(await confirmBox('Tambahkan data contoh ke database? Proses ini memakan waktu 1–3 menit; biarkan halaman tetap terbuka.', 'Isi data contoh'))) return; const b = $('#sd'); if (b) b.disabled = true; try { await seed(t => { const x = $('#sdp'); if (x) x.textContent = t; }); audit('import', 'system', '', 'data contoh'); toast('Data contoh berhasil ditambahkan'); } catch (e) { toast('Pengisian data contoh terhenti. Coba lagi untuk melanjutkan.', 1); } });
