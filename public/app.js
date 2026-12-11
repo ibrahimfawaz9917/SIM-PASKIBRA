@@ -987,7 +987,9 @@ async function drawCard(cv, m) {
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
   x.save(); x.strokeStyle = 'rgba(200,16,46,.05)'; x.lineWidth = 2; for (let i = -H; i < W; i += 26) { x.beginPath(); x.moveTo(i, H); x.lineTo(i + H, 0); x.stroke(); } x.restore();
   // Watermark sayap garuda di tengah bawah
-  drawWings(x, W * .6, H * .62, 2.2, RED, .07);
+  const garuda = await loadImg('garuda.png'), kng = await loadImg('kuningan.png');
+  if (garuda) { const gh = 380, gw = gh * garuda.width / garuda.height; x.save(); x.globalAlpha = .07; x.drawImage(garuda, W * .6 - gw / 2, H * .62 - gh / 2, gw, gh); x.restore(); }
+  else drawWings(x, W * .6, H * .62, 2.2, RED, .07);
   // Kepala kartu merah dengan tepi gelombang
   const hb = 178;
   const g = x.createLinearGradient(0, 0, W, 0); g.addColorStop(0, DRED); g.addColorStop(.55, RED); g.addColorStop(1, '#E0263F');
@@ -995,16 +997,17 @@ async function drawCard(cv, m) {
   // garis emas mengikuti gelombang
   x.strokeStyle = GOLD; x.lineWidth = 5; x.beginPath(); x.moveTo(W, hb - 22); x.bezierCurveTo(W * .72, hb + 42, W * .38, hb - 34, 0, hb + 16); x.stroke();
   // Sayap garuda emas di kanan atas
-  drawWings(x, W - 150, 92, .72, GOLD);
+  if (garuda) { const gh = 150, gw = gh * garuda.width / garuda.height; x.save(); x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = 8; x.drawImage(garuda, W - gw - 40, 14, gw, gh); x.restore(); }
+  else drawWings(x, W - 150, 92, .72, GOLD);
   // Logo
   const logo = await loadImg(LOGO);
-  x.save(); x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = 10; x.fillStyle = '#fff'; x.beginPath(); x.arc(96, 92, 62, 0, 7); x.fill(); x.restore();
-  x.strokeStyle = GOLD; x.lineWidth = 4; x.beginPath(); x.arc(96, 92, 62, 0, 7); x.stroke();
-  if (logo) { x.save(); x.beginPath(); x.arc(96, 92, 58, 0, 7); x.clip(); x.drawImage(logo, 44, 40, 104, 104); x.restore(); }
+  const badge = (cx, img, pad = 0) => { x.save(); x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = 10; x.fillStyle = '#fff'; x.beginPath(); x.arc(cx, 90, 56, 0, 7); x.fill(); x.restore(); x.strokeStyle = GOLD; x.lineWidth = 4; x.beginPath(); x.arc(cx, 90, 56, 0, 7); x.stroke();
+    if (img) { x.save(); x.beginPath(); x.arc(cx, 90, 52, 0, 7); x.clip(); const sz = 96 - pad * 2, r = img.width / img.height, w = r >= 1 ? sz : sz * r, h = r >= 1 ? sz / r : sz; x.drawImage(img, cx - w / 2, 90 - h / 2, w, h); x.restore(); } };
+  badge(76, kng, 6); badge(194, logo);
   // Judul
-  x.fillStyle = '#fff'; x.font = F(800, 42); x.fillText('KARTU TANDA ANGGOTA', 178, 84);
-  x.fillStyle = '#FFE7A3'; x.font = F(700, 25); x.fillText('PASKIBRA KABUPATEN KUNINGAN', 180, 122);
-  x.fillStyle = 'rgba(255,255,255,.8)'; x.font = F(500, 17); x.fillText('Satu Data · Satu Organisasi · Satu Sistem', 180, 150);
+  x.fillStyle = '#fff'; x.font = F(800, 38); x.fillText('KARTU TANDA ANGGOTA', 268, 82);
+  x.fillStyle = '#FFE7A3'; x.font = F(700, 23); x.fillText('PASKIBRA KABUPATEN KUNINGAN', 270, 118);
+  x.fillStyle = 'rgba(255,255,255,.8)'; x.font = F(500, 16); x.fillText('Satu Data · Satu Organisasi · Satu Sistem', 270, 146);
   // Foto
   const px = 54, py = 222, pw = 226, ph = 282;
   x.save(); x.shadowColor = 'rgba(0,0,0,.18)'; x.shadowBlur = 14; x.fillStyle = RED; roundRect(x, px - 9, py - 9, pw + 18, ph + 18, 14); x.fill(); x.restore();
