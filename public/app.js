@@ -224,7 +224,10 @@ const regName = id => get('regions', id)?.name || '-';
 const schName = id => get('schools', id)?.name || '-';
 const sortName = (a, b) => String(a.name).localeCompare(String(b.name), 'id');
 const regionsSorted = () => all('regions').sort(sortName);
-const schoolsSorted = (rid) => all('schools').filter(s => !rid || s.regionId === rid).sort(sortName);
+/* Urutan sekolah: abjad, tetapi nomor sekolah dibaca sebagai angka setelah nama tempat (SMA Negeri 1/2/3 Kuningan berurutan) */
+const schoolKey = n => String(n || '').replace(/^(.*?)\s+(\d+)\s+(.+)$/, (_, a, d, c) => `${a} ${c} ${d.padStart(3, '0')}`);
+const sortSchool = (a, b) => schoolKey(a.name).localeCompare(schoolKey(b.name), 'id', { numeric: true });
+const schoolsSorted = (rid) => all('schools').filter(s => !rid || s.regionId === rid).sort(sortSchool);
 
 /* ---------- Sasaran (kegiatan, iuran, pengumuman) ---------- */
 function matchTarget(m, t) {
@@ -534,7 +537,7 @@ async function registerDialog() {
     const { data, error } = await St.sb.rpc('reg_options');
     if (error) return toast('Tidak dapat memuat formulir pendaftaran. Periksa koneksi lalu coba lagi.', 1);
     if (!data) return toast('Pendaftaran mandiri sedang ditutup. Hubungi admin.', 1);
-    opt = data;
+    opt = data; opt.schools = [...(opt.schools || [])].sort(sortSchool);
   } else {
     if (cfg().selfReg === false) return toast('Pendaftaran mandiri sedang ditutup. Hubungi admin.', 1);
     opt = { regions: regionsSorted().map(r => ({ id: r.id, name: r.name })), schools: schoolsSorted().map(x => ({ id: x.id, name: x.name, regionId: x.regionId })) };
@@ -1789,7 +1792,7 @@ async function seed(prog) {
   mem.slice(0, 7).forEach((m, i) => m.vstatus = i < 5 ? 'menunggu' : 'draft');
   const regsSorted = [...allRegs].sort(sortName); const seq = {}; const pfx = cfg().niaPrefix;
   all('members').filter(x => x.nia).forEach(x => { const k = x.nia.slice(0, x.nia.lastIndexOf('.') + 1); seq[k] = Math.max(seq[k] || 0, +x.nia.slice(k.length) || 0); });
-  const sno = {}; all('schools').forEach(x => sno[x.id] = +x.no || 0); let nx = nextSchoolNo(); [...schs].sort(sortName).forEach(x => { if (!sno[x.id]) sno[x.id] = nx++; x.no = sno[x.id]; });
+  const sno = {}; all('schools').forEach(x => sno[x.id] = +x.no || 0); let nx = nextSchoolNo(); [...schs].sort(sortSchool).forEach(x => { if (!sno[x.id]) sno[x.id] = nx++; x.no = sno[x.id]; });
   mem.filter(official).forEach(m => { const pre = `${pad(sno[m.schoolId] || 0, 3)}.${String(m.gen).slice(-2)}.`; seq[pre] = (seq[pre] || 0) + 1; m.nia = pre + pad(seq[pre], 3); if (rnd() < .8) m.card = { token: uid(16), issued: today(), expires: `${Y + 3}-${today().slice(5)}`, status: 'aktif' }; });
   const POS = [['Ketua', 'Pimpinan', 1], ['Wakil Ketua', 'Pimpinan', 2], ['Sekretaris', 'Kesekretariatan', 3], ['Wakil Sekretaris', 'Kesekretariatan', 4], ['Bendahara', 'Keuangan', 5], ['Wakil Bendahara', 'Keuangan', 6], ['Koordinator Bidang Pelatihan', 'Bidang Pelatihan', 7], ['Anggota Bidang Pelatihan', 'Bidang Pelatihan', 8], ['Koordinator Bidang Humas', 'Bidang Humas & Publikasi', 9], ['Koordinator Bidang Organisasi', 'Bidang Organisasi', 10], ['Ketua Korwil Kecamatan', 'Koordinator Wilayah', 11]];
   const pos = POS.map(([n, f, o]) => ({ id: 'p' + norm(n), name: n, field: f, order: o, level: o === 11 ? 'kec' : 'kab' }));
