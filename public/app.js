@@ -4,6 +4,13 @@ const LOGO = document.querySelector('#root img')?.src || '';
 const SB = (window.SIM_CONFIG && window.SIM_CONFIG.supabaseUrl && window.supabase) ? window.SIM_CONFIG : null;
 const APP_URL = SB ? location.origin + location.pathname : 'https://claude.ai/artifact/C8FcMQLeRxTYfZLbhZQuXA';
 const toEmail = u => String(u).includes('@') ? String(u).trim().toLowerCase() : `${String(u).trim().toLowerCase()}@${(SB && SB.emailDomain) || 'paskibra-kuningan.local'}`;
+async function loginEmail(ident, pw) {
+  ident = String(ident || '').trim();
+  if (ident.includes('@')) return ident.toLowerCase();
+  try { const r = await St.sb.rpc('login_email', { p_username: ident, p_password: pw }); if (!r.error && r.data) return r.data; } catch (e) { }
+  return toEmail(ident);
+}
+const realEmail = e => !!e && !/@paskibra-kuningan\.local$/i.test(e) && !(SB && SB.emailDomain && e.toLowerCase().endsWith('@' + SB.emailDomain));
 async function createAuthUser(username, pw) {
   const tmp = window.supabase.createClient(SB.supabaseUrl, SB.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'sim-tmp-' + Math.random() } });
   const { data, error } = await tmp.auth.signUp({ email: toEmail(username), password: pw });
@@ -94,13 +101,17 @@ const St = {
     });
   },
   async sbInit() {
+    const rec = /type=recovery/.test(location.hash + location.search), recErr = /error_code=|error=access_denied/.test(location.hash + location.search);
     const sb = window.supabase.createClient(SB.supabaseUrl, SB.supabaseAnonKey);
     this.sb = sb;
     try { const r = await sb.rpc('has_users'); if (r.error) throw r.error; this.hasUsers = !!r.data; }
     catch (e) { this.mode = 'sberr'; this.err = e.message || String(e); render(); return; }
     const { data } = await sb.auth.getSession();
     if (data.session) { this.uid = data.session.user.id; try { await this.sbLoad(); } catch (e) { this.uid = null; } }
-    COLS.forEach(c => this.ready.add(c)); this.mode = 'db'; render();
+    COLS.forEach(c => this.ready.add(c)); this.mode = 'db';
+    if (recErr) { history.replaceState(null, '', location.pathname); setTimeout(() => toast('Tautan atur ulang sandi tidak berlaku atau sudah kedaluwarsa. Minta tautan baru.', 1), 300); }
+    render();
+    if (rec && data.session) setTimeout(recoveryDialog, 200);
   },
   async sbLoad() {
     const rows = [];
@@ -431,7 +442,8 @@ function renderShell(root) {
     </div>
    </header>
    ${St.mode === 'local' ? '<div style="padding:10px clamp(14px,3vw,28px) 0"><div class="banner">Database bersama tidak tersedia di tampilan ini, jadi data disimpan di peramban ini saja. Buka aplikasi dari tautan claude.ai dalam keadaan masuk agar data tersimpan bersama.</div></div>' : ''}
-   <main class="content${view === 'dashboard' ? ' home' : ''}" id="view"></main>
+   ${SB && view === 'dashboard' && !realEmail(U.email) ? `<div style="padding:12px clamp(14px,3vw,28px) 0"><div class="banner row" style="justify-content:space-between"><span>Isi <b>email pemulihan</b> di Profil agar Anda bisa mengatur ulang kata sandi sendiri bila lupa.</span><button class="btn sm" data-go="profil">Isi sekarang</button></div></div>` : ''}
+   <main class="content${view === 'dashboard' && !(SB && !realEmail(U.email)) ? ' home' : ''}" id="view"></main>
   </div>
   <nav class="bnav">${mob.map(([k, l, i]) => `<button class="${view === k ? 'on' : ''}" data-go="${k}">${ic(i)}<span>${l}</span></button>`).join('')}</nav>
   </div>`;
@@ -498,7 +510,7 @@ function renderLogin(root) {
   const demo = all('users').some(u => u.demo);
   root.innerHTML = `<div class="login"><div class="art"><div class="flag"></div><div class="gold"></div><div style="position:relative"><img src="${LOGO}" alt="Logo PASKIBRA Kuningan"><h1>Sistem Informasi<br>Manajemen<br>PASKIBRA Kuningan</h1><p>Pusat data anggota, alumni, pelatih, dan pembina. Satu data, satu organisasi, satu sistem.</p></div><p class="small" style="position:relative;color:#c9d6e6">Kabupaten · Kecamatan · Sekolah/Unit</p></div>
   <form id="lf"><h2>Masuk</h2><p class="mute small" style="margin:0">Gunakan akun Anda. Anggota baru dapat mendaftar sendiri lalu menunggu persetujuan admin.</p>
-  <label class="f">Nama pengguna<input type="text" name="u" required autocomplete="username"></label>
+  <label class="f">Nama pengguna atau email<input type="text" name="u" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
   <label class="f">Kata sandi<input type="password" name="p" required autocomplete="current-password"></label>
   <button class="btn" type="submit">Masuk</button>
   <button class="btn gold" type="button" id="reg">Daftar akun baru</button>
@@ -509,7 +521,7 @@ function renderLogin(root) {
     e.preventDefault(); const fd = new FormData(e.target);
     if (SB) {
       const bt = $('#lf button[type=submit]'); bt.disabled = true;
-      const { data, error } = await St.sb.auth.signInWithPassword({ email: toEmail(fd.get('u')), password: fd.get('p') });
+      const { data, error } = await St.sb.auth.signInWithPassword({ email: await loginEmail(fd.get('u'), fd.get('p')), password: fd.get('p') });
       if (error) { bt.disabled = false; $('#lerr').textContent = 'Nama pengguna atau kata sandi salah.'; return; }
       St.uid = data.user.id; try { await St.sbLoad(); } catch (er) { }
       const su = get('users', St.uid);
@@ -524,9 +536,23 @@ function renderLogin(root) {
     view = 'dashboard'; render();
   };
   $('#reg').onclick = () => registerDialog();
-  $('#forgot').onclick = () => modal('Pemulihan akses', `<p class="small mute">Permintaan akan diteruskan ke Super Admin / Admin Kabupaten. Admin akan mengatur ulang kata sandi Anda dan menghubungi Anda melalui kontak yang diisi.</p>
-  <form id="rf" class="grid"><label class="f">Nama pengguna<input type="text" name="u" required></label><label class="f">Nomor HP / kontak<input type="tel" name="c" required></label><button class="btn">Kirim permintaan</button></form>`, (b, close) => {
+  $('#forgot').onclick = () => modal('Lupa kata sandi', `${SB ? `<form id="ef" class="grid"><p class="small mute" style="margin:0">Masukkan email yang terdaftar di akun Anda. Kami kirim tautan untuk membuat kata sandi baru. Periksa juga folder Spam.</p><label class="f">Email<input type="email" name="e" required autocomplete="email" autocapitalize="none"></label><p id="efm" class="small" style="margin:0"></p><button class="btn">Kirim tautan atur ulang</button></form>
+  <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><p class="small mute">Belum mengisi email di akun? Minta bantuan admin:</p>` : `<p class="small mute">Permintaan akan diteruskan ke Super Admin / Admin Kabupaten. Admin akan mengatur ulang kata sandi Anda dan menghubungi Anda melalui kontak yang diisi.</p>`}
+  <form id="rf" class="grid"><label class="f">Nama pengguna<input type="text" name="u" required></label><label class="f">Nomor HP / kontak<input type="tel" name="c" required></label><button class="btn ghost">Kirim permintaan ke admin</button></form>`, (b, close) => {
     $('#rf', b).onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); const id = uid(); const rd = { username: fd.get('u').trim().toLowerCase(), contact: fd.get('c'), ts: nowIso(), done: false }; if (SB) St.sb.from('docs').insert({ col: 'resets', id, data: rd }).then(() => { }); else St.set('resets', id, rd); close(); toast('Permintaan pemulihan terkirim ke admin'); };
+    $('#ef', b) && ($('#ef', b).onsubmit = async e => { e.preventDefault(); const em = new FormData(e.target).get('e').trim().toLowerCase(); const bt = $('#ef button', b), m = $('#efm', b); bt.disabled = true; m.style.color = ''; m.textContent = 'Mengirim…';
+      const { error } = await St.sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname });
+      bt.disabled = false;
+      if (error) { m.style.color = 'var(--red)'; m.textContent = /rate|limit|seconds/i.test(error.message) ? 'Terlalu sering. Tunggu beberapa menit lalu coba lagi.' : 'Gagal mengirim email: ' + error.message; return; }
+      m.style.color = 'var(--ok)'; m.textContent = 'Jika email terdaftar, tautan atur ulang sudah dikirim. Buka email Anda dan klik tautannya dari perangkat ini.'; });
+  });
+}
+function recoveryDialog() {
+  modal('Buat kata sandi baru', `<form id="nf" class="grid"><p class="small mute" style="margin:0">Masukkan kata sandi baru untuk akun Anda.</p><label class="f">Kata sandi baru (min. 8 karakter)<input type="password" name="a" minlength="8" required autocomplete="new-password"></label><label class="f">Ulangi kata sandi baru<input type="password" name="b" minlength="8" required autocomplete="new-password"></label><p id="nfe" class="small" style="color:var(--red);margin:0"></p><button class="btn">Simpan kata sandi</button></form>`, (b, close) => {
+    $('#nf', b).onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target); if (fd.get('a') !== fd.get('b')) { $('#nfe', b).textContent = 'Kedua kata sandi tidak sama.'; return; }
+      const bt = $('#nf button', b); bt.disabled = true; const { error } = await St.sb.auth.updateUser({ password: fd.get('a') }); bt.disabled = false;
+      if (error) { $('#nfe', b).textContent = /different|same/i.test(error.message) ? 'Kata sandi baru tidak boleh sama dengan yang lama.' : error.message; return; }
+      close(); if (U) { audit('update', 'users', U.id, 'atur ulang sandi lewat email'); toast('Kata sandi baru tersimpan. Anda sudah masuk.'); } else { await St.sb.auth.signOut(); St.sbClear(); render(); toast('Kata sandi baru tersimpan. Silakan masuk.'); } };
   });
 }
 
@@ -559,6 +585,7 @@ async function registerDialog() {
    <div class="fg"><label class="f">Nama pengguna<input type="text" name="username" required pattern="[a-z0-9._\\-]{3,30}" maxlength="30" placeholder="mis. budi.santoso" autocapitalize="none" spellcheck="false"></label>
    <label class="f">Kata sandi (min. 8 karakter)<input type="password" name="pw" required minlength="8" autocomplete="new-password"></label>
    <label class="f">Ulangi kata sandi<input type="password" name="pw2" required minlength="8" autocomplete="new-password"></label></div>
+   <label class="f">Email (untuk masuk dan memulihkan kata sandi bila lupa)<input type="email" name="email" required maxlength="120" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="nama@gmail.com"></label>
    <p class="small mute" style="margin:0">Nama pengguna memakai huruf kecil, angka, titik, garis bawah, atau tanda minus.</p>
    <p id="rgerr" class="small" style="color:var(--red);margin:0"></p>
    <button class="btn">Kirim pendaftaran</button></form>`, (b, close) => {
@@ -568,7 +595,7 @@ async function registerDialog() {
     $('#regf', b).onsubmit = async e => {
       e.preventDefault(); const fd = new FormData(e.target), err = $('#rgerr', b), bt = $('#regf button.btn', b);
       if (fd.get('pw') !== fd.get('pw2')) { err.textContent = 'Ulangan kata sandi tidak sama.'; return; }
-      const p = Object.fromEntries(['name', 'gender', 'category', 'pob', 'dob', 'phone', 'gen', 'address', 'regionId', 'schoolId', 'username'].map(k => [k, String(fd.get(k) || '').trim()]));
+      const p = Object.fromEntries(['name', 'gender', 'category', 'pob', 'dob', 'phone', 'gen', 'address', 'regionId', 'schoolId', 'username', 'email'].map(k => [k, String(fd.get(k) || '').trim()])); p.email = p.email.toLowerCase();
       p.username = p.username.toLowerCase();
       if (!/^[a-z0-9._-]{3,30}$/.test(p.username)) { err.textContent = 'Nama pengguna tidak valid.'; return; }
       bt.disabled = true; err.textContent = ''; bt.textContent = 'Mengirim…';
@@ -581,6 +608,7 @@ async function registerDialog() {
           if (error) throw new Error(/invalid login/i.test(error.message) ? 'Nama pengguna sudah dipakai. Pilih nama pengguna lain.' : /rate limit/i.test(error.message) ? 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.' : error.message);
           if (!data.session) throw new Error('Pendaftaran membutuhkan konfirmasi email. Minta admin mematikan "Confirm email" di Supabase.');
           const r = await tmp.rpc('self_register', { p });
+          if (!r.error && p.email) { const r2 = await tmp.rpc('set_my_email', { p_email: p.email }); if (r2.error) toast('Pendaftaran tersimpan, tetapi email belum tersimpan: ' + r2.error.message + '. Isi lagi email di menu Profil setelah akun disetujui.', 1); }
           await tmp.auth.signOut();
           if (r.error) throw new Error(r.error.message);
         } else {
@@ -1681,11 +1709,15 @@ VIEWS.profil = el => {
   const m = U.memberId && get('members', U.memberId);
   el.innerHTML = `<div class="ph"><div><h1>Profil Akun</h1><p class="mute">${esc(ROLES[U.role])} · ${esc(scopeLabel())}</p></div><button class="btn red" id="lo">${ic('out')} Keluar</button></div>
   <div class="grid g2"><div class="card"><dl class="kv"><dt>Nama</dt><dd>${esc(U.name)}</dd><dt>Nama pengguna</dt><dd>${esc(U.username)}</dd><dt>Peran</dt><dd>${esc(ROLES[U.role])}</dd><dt>Cakupan</dt><dd>${esc(scopeLabel())}</dd><dt>Masuk terakhir</dt><dd>${U.lastLogin ? fdt(U.lastLogin) : '-'}</dd></dl></div>
+  ${SB ? `<form class="card grid" id="em"><h2>Email pemulihan</h2><p class="small mute" style="margin:0">Dipakai untuk masuk dan untuk mengirim tautan bila Anda lupa kata sandi.</p><label class="f">Email<input type="email" name="e" value="${esc(realEmail(U.email) ? U.email : '')}" required autocomplete="email" autocapitalize="none" placeholder="nama@gmail.com"></label><p id="eme" class="small" style="margin:0"></p><button class="btn">Simpan email</button></form>` : ''}
   <form class="card grid" id="pw"><h2>Ganti kata sandi</h2><label class="f">Kata sandi lama<input type="password" name="o" required autocomplete="current-password"></label><label class="f">Kata sandi baru (min. 8)<input type="password" name="n" minlength="8" required autocomplete="new-password"></label><p id="pe" class="small" style="color:var(--red)"></p><button class="btn">Simpan</button></form>
   ${m ? `<div class="card"><h2 style="margin-bottom:10px">Data personel saya</h2><dl class="kv"><dt>NRA</dt><dd>${esc(m.nia || '-')}</dd><dt>Kategori</dt><dd>${esc(KAT[m.category])}</dd><dt>Sekolah/unit</dt><dd>${esc(schName(m.schoolId))}</dd><dt>Angkatan</dt><dd>${esc(m.gen)}</dd><dt>No HP</dt><dd>${esc(m.phone || '-')}</dd></dl><p class="small mute">Perubahan data diajukan melalui admin sekolah/kecamatan.</p></div>` : ''}</div>`;
   $('#lo').onclick = logout;
+  $('#em') && ($('#em').onsubmit = async e => { e.preventDefault(); const v = new FormData(e.target).get('e').trim().toLowerCase(); const m = $('#eme'); const r = await St.sb.rpc('set_my_email', { p_email: v });
+    if (r.error) { m.style.color = 'var(--red)'; m.textContent = /function|schema cache/i.test(r.error.message) ? 'Fitur email belum aktif di database. Hubungi admin.' : r.error.message; return; }
+    U = { ...U, email: r.data }; audit('update', 'users', U.id, 'email pemulihan'); m.style.color = 'var(--ok)'; m.textContent = 'Email tersimpan.'; });
   $('#pw').onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target);
-    if (SB) { const r1 = await St.sb.auth.signInWithPassword({ email: toEmail(U.username), password: fd.get('o') }); if (r1.error) { $('#pe').textContent = 'Kata sandi lama salah'; return; } const r2 = await St.sb.auth.updateUser({ password: fd.get('n') }); if (r2.error) { $('#pe').textContent = r2.error.message; return; } audit('update', 'users', U.id, 'ganti sandi'); e.target.reset(); toast('Kata sandi diperbarui'); return; }
+    if (SB) { const r1 = await St.sb.auth.signInWithPassword({ email: await loginEmail(U.username, fd.get('o')), password: fd.get('o') }); if (r1.error) { $('#pe').textContent = 'Kata sandi lama salah'; return; } const r2 = await St.sb.auth.updateUser({ password: fd.get('n') }); if (r2.error) { $('#pe').textContent = r2.error.message; return; } audit('update', 'users', U.id, 'ganti sandi'); e.target.reset(); toast('Kata sandi diperbarui'); return; }
     if (await hash(fd.get('o'), U.salt) !== U.pass) { $('#pe').textContent = 'Kata sandi lama salah'; return; } const salt = uid(8); const pass = await hash(fd.get('n'), salt); St.upd('users', U.id, { salt, pass, demo: false }); U = { ...U, salt, pass }; audit('update', 'users', U.id, 'ganti sandi'); e.target.reset(); toast('Kata sandi diperbarui'); };
 };
 
@@ -1697,6 +1729,7 @@ function userForm(u = {}) {
   <label class="f" id="usch">Cakupan sekolah/unit<select name="schoolId"><option value="">—</option>${schoolsSorted().map(s => `<option value="${esc(s.id)}" ${u.schoolId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
   <label class="f" id="umem">Data personel<input type="text" name="mname" list="uml" value="${esc(get('members', u.memberId)?.name || '')}"><datalist id="uml">${all('members').filter(official).sort(sortName).map(m => `<option value="${esc(m.name)}">${esc(m.nia || '')}</option>`).join('')}</datalist></label>
   <label class="f">${u.id ? 'Kata sandi baru (kosongkan bila tetap)' : 'Kata sandi awal'}<input type="text" name="pw" ${u.id ? '' : 'required'} minlength="8" value="${u.id ? '' : 'Paskibra' + Math.floor(1000 + Math.random() * 9000)}"></label></div>
+  ${SB ? `<label class="f">Email (untuk lupa kata sandi)<input type="email" name="email" value="${esc(realEmail(u.email) ? u.email : '')}" autocapitalize="none" placeholder="opsional"></label>` : ''}
   <label class="chk"><input type="checkbox" name="active" ${u.active !== false ? 'checked' : ''}> Akun aktif (hapus centang untuk mencabut akses admin yang sudah tidak bertugas)</label><p id="ue" class="small" style="color:var(--red)"></p><button class="btn">Simpan</button></form>`, (b, close) => {
     const sync = () => { const r = $('#ur', b).value; $('#ureg', b).hidden = r !== 'admin_kec'; $('#usch', b).hidden = r !== 'admin_sekolah'; $('#umem', b).hidden = r !== 'personel'; }; sync(); $('#ur', b).onchange = sync;
     $('form', b).onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target); const un = fd.get('username').trim().toLowerCase(); const role = fd.get('role');
@@ -1708,7 +1741,9 @@ function userForm(u = {}) {
       let id = u.id || uid();
       if (SB && !u.id) { try { id = await createAuthUser(un, fd.get('pw')); } catch (er) { $('#ue', b).textContent = 'Gagal membuat akun: ' + er.message; return; } }
       if (SB && u.id && fd.get('pw')) { const r = await St.sb.rpc('admin_set_password', { p_uid: u.id, p_password: fd.get('pw') }); if (r.error) { $('#ue', b).textContent = r.error.message; return; } }
-      const rec = { ...u, id, name: fd.get('name'), username: un, role, regionId: role === 'admin_kec' ? fd.get('regionId') : '', schoolId: role === 'admin_sekolah' ? fd.get('schoolId') : '', memberId: mem?.id || '', active: !!fd.get('active'), createdAt: u.createdAt || nowIso() };
+      const em = String(fd.get('email') || '').trim().toLowerCase();
+      if (SB && em && em !== (u.email || '')) { const r = await St.sb.rpc('admin_set_email', { p_uid: id, p_email: em }); if (r.error) { $('#ue', b).textContent = 'Email: ' + r.error.message; return; } }
+      const rec = { ...u, id, ...(SB && em ? { email: em } : {}), name: fd.get('name'), username: un, role, regionId: role === 'admin_kec' ? fd.get('regionId') : '', schoolId: role === 'admin_sekolah' ? fd.get('schoolId') : '', memberId: mem?.id || '', active: !!fd.get('active'), createdAt: u.createdAt || nowIso() };
       if (fd.get('pw') && !SB) { rec.salt = uid(8); rec.pass = await hash(fd.get('pw'), rec.salt); }
       St.set('users', id, rec); audit(u.id ? 'update' : 'create', 'users', id, `${un} (${ROLES[role]})${fd.get('pw') && u.id ? ' · sandi diatur ulang' : ''}`);
       if (fd.get('pw') && u.id) all('resets').filter(r => r.username === un && !r.done).forEach(r => St.upd('resets', r.id, { done: true }));

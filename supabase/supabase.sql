@@ -363,3 +363,47 @@ do $$ begin
              with check (bucket_id = 'berkas' and public.my_role() <> 'personel')$p$;
   end if;
 end $$;
+
+-- ---------- Lupa kata sandi lewat email (2026-12-14) ----------
+-- Akun Supabase Auth memakai email asli bila pengguna sudah mengisinya (sebelumnya nama.pengguna@paskibra-kuningan.local).
+-- Masuk tetap boleh dengan nama pengguna: fungsi ini mengembalikan email akun HANYA bila kata sandinya benar.
+create or replace function public.login_email(p_username text, p_password text) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_id text; v_email text; v_hash text;
+begin
+  select id into v_id from docs where col = 'users' and lower(data->>'username') = lower(trim(coalesce(p_username, ''))) limit 1;
+  if v_id is null then return null; end if;
+  select email, encrypted_password into v_email, v_hash from auth.users where id::text = v_id;
+  if v_hash is null or extensions.crypt(coalesce(p_password, ''), v_hash) <> v_hash then return null; end if;
+  return v_email;
+end $$;
+
+-- Mengganti email akun (untuk pemulihan kata sandi). Dipakai oleh pemilik akun sendiri atau admin.
+create or replace function public._set_auth_email(p_uid uuid, p_email text) returns text
+language plpgsql security definer set search_path = public as $$
+declare v_e text := lower(trim(coalesce(p_email, '')));
+begin
+  if v_e !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then raise exception 'Format email tidak valid'; end if;
+  if exists (select 1 from auth.users where lower(email) = v_e and id <> p_uid) then raise exception 'Email sudah dipakai akun lain'; end if;
+  update auth.users set email = v_e, email_confirmed_at = coalesce(email_confirmed_at, now()), updated_at = now() where id = p_uid;
+  update auth.identities set identity_data = identity_data || jsonb_build_object('email', v_e), updated_at = now()
+   where user_id = p_uid and provider = 'email';
+  update docs set data = data || jsonb_build_object('email', v_e) where col = 'users' and id = p_uid::text;
+  return v_e;
+end $$;
+create or replace function public.set_my_email(p_email text) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Belum masuk' using errcode = '42501'; end if;
+  return _set_auth_email(auth.uid(), p_email);
+end $$;
+create or replace function public.admin_set_email(p_uid uuid, p_email text) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Tidak berwenang' using errcode = '42501'; end if;
+  return _set_auth_email(p_uid, p_email);
+end $$;
+revoke execute on function public.login_email(text, text), public._set_auth_email(uuid, text),
+  public.set_my_email(text), public.admin_set_email(uuid, text) from public, anon, authenticated;
+grant execute on function public.login_email(text, text) to anon, authenticated;
+grant execute on function public.set_my_email(text), public.admin_set_email(uuid, text) to authenticated;
