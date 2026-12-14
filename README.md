@@ -3,7 +3,7 @@
 Sistem Informasi Manajemen Keanggotaan dan Organisasi PASKIBRA Kabupaten Kuningan.
 Aplikasi web responsif dan PWA (bisa dipasang di layar utama HP), dengan database Supabase.
 
-**Isi aplikasi:** login bertingkat (8 peran), dashboard, database personel (cari, filter, import/export Excel, verifikasi, NIA otomatis), kepengurusan, kartu anggota digital ber-QR, iuran, kegiatan dan absensi QR, laporan, surat dan arsip, pengumuman, audit log, serta cadangan data.
+**Isi aplikasi:** login bertingkat (8 peran), dashboard, database personel (cari, filter, import/export Excel, verifikasi, NRA otomatis), kepengurusan, kartu anggota digital ber-QR, iuran, kegiatan dan absensi QR, laporan, surat dan arsip, pengumuman, audit log, serta cadangan data.
 
 ## Struktur
 

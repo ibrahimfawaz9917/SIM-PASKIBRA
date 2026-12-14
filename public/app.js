@@ -421,7 +421,7 @@ function renderShell(root) {
   <div class="main">
    <header class="top">
     <div class="brandm"><img src="${LOGO}" alt=""><div><b>PASKIBRA</b><span>Kabupaten Kuningan</span></div></div>
-    ${U.role !== 'personel' ? `<div class="search">${ic('search')}<input type="search" id="gs" placeholder="Cari personel (nama, NIA, sekolah)…" aria-label="Pencarian cepat" autocomplete="off"><div class="sres hide" id="gsr"></div></div>` : '<div style="flex:1"></div>'}
+    ${U.role !== 'personel' ? `<div class="search">${ic('search')}<input type="search" id="gs" placeholder="Cari personel (nama, NRA, sekolah)…" aria-label="Pencarian cepat" autocomplete="off"><div class="sres hide" id="gsr"></div></div>` : '<div style="flex:1"></div>'}
     <div style="margin-left:auto" class="row">
      <button class="iconbtn" data-go="pengumuman" aria-label="Notifikasi">${ic('bell')}${(un + (isKab() || U.role === 'admin_kec' ? pend : 0)) ? `<span class="dot">${un + (isKab() || U.role === 'admin_kec' ? pend : 0)}</span>` : ''}</button>
      <button class="who" data-go="profil">${U.memberId && get('members', U.memberId)?.photo ? ava(get('members', U.memberId)) : `<span class="ava">${esc(initials(U.name))}</span>`}<span class="nm"><b style="display:block;font-size:13px;line-height:1.2">${esc(U.name)}</b><span class="small mute">${esc(ROLES[U.role])}</span></span></button>
@@ -450,7 +450,7 @@ function bindSearch(inp) {
   inp.oninput = () => {
     const q = norm(inp.value); if (q.length < 2) { box.classList.add('hide'); return; }
     const r = scopeMembers().filter(m => norm(m.name).includes(q) || norm(m.nia).includes(q) || norm(schName(m.schoolId)).includes(q)).slice(0, 8);
-    box.innerHTML = r.length ? r.map(m => `<button data-id="${esc(m.id)}">${ava(m)}<span><b>${esc(m.name)}</b><br><span class="small mute">${esc(m.nia || 'Belum ada NIA')} · ${esc(schName(m.schoolId))}</span></span></button>`).join('') : '<div class="empty">Tidak ditemukan</div>';
+    box.innerHTML = r.length ? r.map(m => `<button data-id="${esc(m.id)}">${ava(m)}<span><b>${esc(m.name)}</b><br><span class="small mute">${esc(m.nia || 'Belum ada NRA')} · ${esc(schName(m.schoolId))}</span></span></button>`).join('') : '<div class="empty">Tidak ditemukan</div>';
     box.classList.remove('hide');
     $$('button', box).forEach(b => b.onclick = () => go('detail', b.dataset.id));
   };
@@ -704,7 +704,7 @@ function personelHome(el) {
   const anns = myAnnouncements().slice(0, 3);
   const evs = m ? all('events').filter(e => participants(e).some(p => p.id === m.id) && e.date >= today()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4) : [];
   el.innerHTML = `${heroHtml(m ? (KAT[m.category] + ' · ' + schName(m.schoolId)) : 'Akun belum terhubung ke data personel', '')}
-  <section class="sum"><span class="lbl">Nomor Induk Anggota</span><b class="big" style="font-size:24px">${esc(m?.nia || 'Belum ada NIA')}</b><span class="small mute">${m ? esc(regName(m.regionId)) : 'Hubungi admin sekolah/unit Anda'}</span>
+  <section class="sum"><span class="lbl">Nomor Registrasi Anggota</span><b class="big" style="font-size:24px">${esc(m?.nia || 'Belum ada NRA')}</b><span class="small mute">${m ? esc(regName(m.regionId)) : 'Hubungi admin sekolah/unit Anda'}</span>
    <div class="sub"><div><b>${evs.length}</b><span>Agenda mendatang</span></div><div><b>${unreadAnn()}</b><span>Info belum dibaca</span></div><div><b>${m ? esc(m.gen || '-') : '-'}</b><span>Angkatan</span></div><div><b style="font-size:15px">${m ? esc((m.status || '-').replace(/^./, c => c.toUpperCase())) : '-'}</b><span>Status</span></div></div></section>
   ${quickMenu()}
   <div class="grid g2"><section class="card">${m ? cardHtml(m) : '<div class="empty">Kartu belum tersedia</div>'}</section>
@@ -726,7 +726,7 @@ VIEWS.personel = el => {
   el.innerHTML = `<div class="ph"><div><h1>Database Personel</h1><p class="mute">${esc(scopeLabel())} · ${list.length.toLocaleString('id-ID')} data</p></div>
    <div class="row">${can.addMember() ? `<button class="btn ghost" id="imp">${ic('up')} Import Excel</button>` : ''}<button class="btn ghost" id="exp">${ic('down')} Excel</button><button class="btn ghost" id="ppdf">${ic('down')} PDF</button>${can.addMember() ? `<button class="btn gold" id="add">${ic('plus')} Tambah</button>` : ''}</div></div>
   <div class="card"><div class="filters">
-   <input type="search" id="fq" placeholder="Cari nama, NIA, atau HP" value="${esc(filt.q)}" aria-label="Cari">
+   <input type="search" id="fq" placeholder="Cari nama, NRA, atau HP" value="${esc(filt.q)}" aria-label="Cari">
    ${isKab() ? `<select id="freg" aria-label="Kecamatan"><option value="">Semua kecamatan</option>${regionsSorted().map(r => o(r.id, r.name, filt.reg)).join('')}</select>` : ''}
    ${U.role !== 'admin_sekolah' ? `<select id="fsch" aria-label="Sekolah"><option value="">Semua sekolah/unit</option>${schoolsSorted(U.role === 'admin_kec' ? U.regionId : filt.reg).map(s => o(s.id, s.name, filt.sch)).join('')}</select>` : ''}
    <select id="fcat" aria-label="Kategori"><option value="">Semua kategori</option>${Object.entries(KAT).map(([k, v]) => o(k, v, filt.cat)).join('')}</select>
@@ -734,7 +734,7 @@ VIEWS.personel = el => {
    <select id="fst" aria-label="Status"><option value="">Semua status</option>${Object.entries(STATUS).map(([k, v]) => o(k, v, filt.st)).join('')}</select>
    <select id="fvs" aria-label="Status data"><option value="">Semua status data</option>${Object.entries(VS).map(([k, v]) => o(k, v[0], filt.vs)).join('')}</select>
   </div></div>
-  <div class="card" style="padding:6px 8px"><div class="scroll"><table class="stack"><thead><tr><th>Nama</th><th>NIA</th><th>Kategori</th><th>Sekolah/unit</th><th>Kecamatan</th><th class="num">Angkatan</th><th>Status data</th></tr></thead><tbody>
+  <div class="card" style="padding:6px 8px"><div class="scroll"><table class="stack"><thead><tr><th>Nama</th><th>NRA</th><th>Kategori</th><th>Sekolah/unit</th><th>Kecamatan</th><th class="num">Angkatan</th><th>Status data</th></tr></thead><tbody>
   ${list.slice(page * PER, page * PER + PER).map(m => `<tr class="click" data-id="${esc(m.id)}" tabindex="0"><td><span class="row" style="flex-wrap:nowrap">${ava(m)}<b>${esc(m.name)}</b></span></td><td>${esc(m.nia || '-')}</td><td>${esc(KAT[m.category] || '-')}</td><td>${esc(schName(m.schoolId))}</td><td>${esc(regName(m.regionId))}</td><td class="num">${esc(m.gen || '-')}</td><td>${vpill(m.vstatus)}</td></tr>`).join('') || `<tr><td colspan="7"><div class="empty">Tidak ada data yang cocok dengan filter</div></td></tr>`}
   </tbody></table></div>
   ${pages > 1 ? `<div class="row" style="justify-content:space-between;padding:10px"><span class="small mute">Halaman ${page + 1} dari ${pages}</span><span class="row"><button class="btn ghost sm" id="pv" ${page ? '' : 'disabled'}>Sebelumnya</button><button class="btn ghost sm" id="nx" ${page < pages - 1 ? '' : 'disabled'}>Berikutnya</button></span></div>` : ''}</div>`;
@@ -747,7 +747,7 @@ VIEWS.personel = el => {
   $('#ppdf').onclick = () => pdfMembers(list, [filt.q && 'Pencarian "' + filt.q + '"', filt.reg && 'Kec. ' + regName(filt.reg), filt.sch && schName(filt.sch), filt.cat && KAT[filt.cat], filt.gen && 'Angkatan ' + filt.gen, filt.st && STATUS[filt.st], filt.vs && VS[filt.vs][0]].filter(Boolean).join(', '));
   $('#pv') && ($('#pv').onclick = () => { page--; render(); }); $('#nx') && ($('#nx').onclick = () => { page++; render(); });
 };
-const memberRow = m => ({ NIA: m.nia || '', Nama: m.name, 'Jenis Kelamin': m.gender, 'Tempat Lahir': m.pob || '', 'Tanggal Lahir': m.dob || '', Alamat: m.address || '', 'No HP': m.phone || '', Email: m.email || '', Kategori: KAT[m.category] || '', Status: STATUS[m.status] || '', 'Tanggal Bergabung': m.joinDate || '', Angkatan: m.gen || '', Kecamatan: regName(m.regionId), 'Sekolah/Unit': schName(m.schoolId), 'Status Data': (VS[m.vstatus] || VS.draft)[0] });
+const memberRow = m => ({ NRA: m.nia || '', Nama: m.name, 'Jenis Kelamin': m.gender, 'Tempat Lahir': m.pob || '', 'Tanggal Lahir': m.dob || '', Alamat: m.address || '', 'No HP': m.phone || '', Email: m.email || '', Kategori: KAT[m.category] || '', Status: STATUS[m.status] || '', 'Tanggal Bergabung': m.joinDate || '', Angkatan: m.gen || '', Kecamatan: regName(m.regionId), 'Sekolah/Unit': schName(m.schoolId), 'Status Data': (VS[m.vstatus] || VS.draft)[0] });
 
 VIEWS.detail = el => {
   const m = get('members', param);
@@ -758,7 +758,7 @@ VIEWS.detail = el => {
   const pays = all('payments').filter(p => p.memberId === m.id);
   const acc = all('users').find(u => u.memberId === m.id);
   const t = tab.detail || 'profil';
-  el.innerHTML = `<div class="ph"><div class="row" style="gap:16px">${ava(m, 'lg')}<div><h1>${esc(m.name)}</h1><p class="mute">${esc(m.nia || 'NIA belum diterbitkan')} · ${esc(KAT[m.category])}</p><div class="row" style="margin-top:6px">${vpill(m.vstatus)} ${pill(STATUS[m.status] || '-', 'p-nav')} ${(m.extraCats || []).map(c => pill(KAT[c], 'p-gold')).join(' ')}</div></div></div>
+  el.innerHTML = `<div class="ph"><div class="row" style="gap:16px">${ava(m, 'lg')}<div><h1>${esc(m.name)}</h1><p class="mute">${esc(m.nia || 'NRA belum diterbitkan')} · ${esc(KAT[m.category])}</p><div class="row" style="margin-top:6px">${vpill(m.vstatus)} ${pill(STATUS[m.status] || '-', 'p-nav')} ${(m.extraCats || []).map(c => pill(KAT[c], 'p-gold')).join(' ')}</div></div></div>
   <div class="row">${can.editMember(m) ? `<button class="btn ghost" id="ed">Ubah data</button>` : ''}
   ${can.editMember(m) && ['draft', 'perbaikan'].includes(m.vstatus) ? `<button class="btn" id="sub">Ajukan verifikasi</button>` : ''}
   ${can.verify(m) && m.vstatus === 'menunggu' ? `<button class="btn gold" id="ap">Setujui</button><button class="btn red" id="rj">Perlu perbaikan</button>` : ''}
@@ -797,9 +797,9 @@ const pendingUsers = () => all('users').filter(u => u.pending).sort((a, b) => St
 function approve(m) {
   const patch = { vstatus: 'disetujui', vnote: '', verifiedBy: U.id, verifiedAt: nowIso() };
   if (!m.nia) patch.nia = nextNia(m);
-  St.upd('members', m.id, patch); audit('approve', 'members', m.id, m.name + (patch.nia ? ' · NIA ' + patch.nia : ''));
+  St.upd('members', m.id, patch); audit('approve', 'members', m.id, m.name + (patch.nia ? ' · NRA ' + patch.nia : ''));
   if (isAdm()) all('users').filter(u => u.memberId === m.id && u.pending).forEach(u => { St.upd('users', u.id, { active: true, pending: false, approvedBy: U.id, approvedAt: nowIso() }); audit('approve', 'users', u.id, 'akun ' + u.username + ' disetujui'); });
-  toast('Data disetujui' + (patch.nia ? ', NIA ' + patch.nia + ' diterbitkan' : ''));
+  toast('Data disetujui' + (patch.nia ? ', NRA ' + patch.nia + ' diterbitkan' : ''));
 }
 function dupCheck(d, selfId) {
   const n = norm(d.name);
@@ -840,7 +840,7 @@ VIEWS.form = el => {
      <label class="f">Angkatan <span class="req">*</span><input type="number" name="gen" min="1970" max="2100" value="${esc(d.gen || '')}"></label>
      <label class="f">Tanggal bergabung<input type="date" name="joinDate" value="${esc(d.joinDate || '')}"></label>
      <label class="f">Status keanggotaan<select name="status">${Object.entries(STATUS).map(([k, v]) => o(k, v, d.status)).join('')}</select></label>
-     ${m?.nia ? `<label class="f">NIA<input type="text" value="${esc(m.nia)}" disabled></label>` : ''}
+     ${m?.nia ? `<label class="f">NRA<input type="text" value="${esc(m.nia)}" disabled></label>` : ''}
     </div>
     <div ${step !== 3 ? 'hidden' : ''} class="grid">
      <label class="chk"><input type="checkbox" name="consent" ${d.consent ? 'checked' : ''}> Personel (dan orang tua/wali bila di bawah umur) menyetujui pemrosesan data dan penggunaan foto untuk keperluan organisasi.</label>
@@ -1036,7 +1036,7 @@ async function drawCard(cv, m) {
   if (ph0) { const s = Math.max(pw / ph0.width, ph / ph0.height); const sw = pw / s, sh = ph / s; x.drawImage(ph0, (ph0.width - sw) / 2, (ph0.height - sh) / 2, sw, sh, px, py, pw, ph); }
   else { const gg = x.createLinearGradient(0, py, 0, py + ph); gg.addColorStop(0, '#fde8eb'); gg.addColorStop(1, '#f6f7f9'); x.fillStyle = gg; x.fillRect(px, py, pw, ph); x.fillStyle = RED; x.font = '800 92px sans-serif'; x.textAlign = 'center'; x.fillText(initials(m.name), px + pw / 2, py + ph / 2 + 32); x.textAlign = 'left'; }
   x.restore();
-  // Nama & NIA
+  // Nama & NRA
   const tx = 320; let ty = 252;
   x.fillStyle = DRED; x.font = F(800, 38);
   let nm = m.name.toUpperCase(); while (x.measureText(nm).width > 410 && nm.length > 4) nm = nm.slice(0, -2) + '…'; x.fillText(nm, tx, ty);
@@ -1071,7 +1071,7 @@ VIEWS.kartu = el => {
   const isAdmin = can.addMember();
   el.innerHTML = `<div class="ph"><div><h1>Kartu Anggota Digital</h1><p class="mute">${issued} dari ${ms.length} personel disetujui memiliki kartu aktif</p></div>
   <div class="row">${isAdmin ? `<button class="btn ghost" id="bulk">Terbitkan semua yang belum</button>` : ''}<button class="btn" id="scan">${ic('qr')} Verifikasi kartu</button></div></div>
-  <div class="grid g2"><div class="card"><input type="search" id="kq" placeholder="Cari nama atau NIA" value="${esc(tab.kq || '')}" aria-label="Cari"><div class="list" style="max-height:520px;overflow:auto;margin-top:8px">${list.slice(0, 200).map(m => `<div class="li" role="button" tabindex="0" data-k="${esc(m.id)}" style="cursor:pointer;align-items:center;${sel?.id === m.id ? 'background:var(--soft);border-radius:8px' : ''}">${ava(m)}<div style="flex:1"><b>${esc(m.name)}</b><br><span class="small mute">${esc(m.nia || '-')}</span></div>${m.card?.status === 'aktif' ? pill('Aktif', 'p-ok') : m.card?.status === 'dicabut' ? pill('Dicabut', 'p-bad') : pill('Belum', '')}</div>`).join('') || '<div class="empty">Tidak ada personel yang disetujui</div>'}</div></div>
+  <div class="grid g2"><div class="card"><input type="search" id="kq" placeholder="Cari nama atau NRA" value="${esc(tab.kq || '')}" aria-label="Cari"><div class="list" style="max-height:520px;overflow:auto;margin-top:8px">${list.slice(0, 200).map(m => `<div class="li" role="button" tabindex="0" data-k="${esc(m.id)}" style="cursor:pointer;align-items:center;${sel?.id === m.id ? 'background:var(--soft);border-radius:8px' : ''}">${ava(m)}<div style="flex:1"><b>${esc(m.name)}</b><br><span class="small mute">${esc(m.nia || '-')}</span></div>${m.card?.status === 'aktif' ? pill('Aktif', 'p-ok') : m.card?.status === 'dicabut' ? pill('Dicabut', 'p-bad') : pill('Belum', '')}</div>`).join('') || '<div class="empty">Tidak ada personel yang disetujui</div>'}</div></div>
   <div class="card">${sel ? `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h2>${esc(sel.name)}</h2><span class="row">${isAdmin && can.editMember(sel) ? (sel.card?.status === 'aktif' ? `<button class="btn ghost sm" id="re">Terbitkan ulang</button><button class="btn red sm" id="rv">Cabut</button>` : `<button class="btn gold sm" id="is">Terbitkan kartu</button>`) : ''}</span></div>${cardHtml(sel)}${sel.card?.issued ? `<p class="small mute">Diterbitkan ${fdate(sel.card.issued)}. QR berisi token acak, bukan data pribadi.</p>` : ''}` : '<div class="empty">Pilih personel untuk melihat atau menerbitkan kartu</div>'}</div></div>`;
   let tmr; $('#kq').oninput = e => { clearTimeout(tmr); tmr = setTimeout(() => { tab.kq = e.target.value; render(); const f = $('#kq'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 250); };
   $$('[data-k]', el).forEach(x => x.onclick = () => { tab.kid = x.dataset.k; render(); });
@@ -1084,9 +1084,9 @@ VIEWS.kartu = el => {
   mountCards(el);
 };
 function scanDialog(title, onToken, extra = '') {
-  modal(title, `<p class="small mute">Ambil foto kode QR dengan kamera HP atau pilih gambar, atau ketik token/NIA secara manual.</p>
+  modal(title, `<p class="small mute">Ambil foto kode QR dengan kamera HP atau pilih gambar, atau ketik token/NRA secara manual.</p>
   <div class="grid"><label class="btn">${ic('qr')} Foto / pilih gambar QR<input type="file" accept="image/*" capture="environment" hidden id="qf"></label>
-  <form id="mf2" class="row" style="flex-wrap:nowrap"><input type="text" name="t" placeholder="Token, tautan, atau NIA" aria-label="Token"><button class="btn ghost">Periksa</button></form>${extra}<p id="qmsg" class="small"></p></div>`, (b, close) => {
+  <form id="mf2" class="row" style="flex-wrap:nowrap"><input type="text" name="t" placeholder="Token, tautan, atau NRA" aria-label="Token"><button class="btn ghost">Periksa</button></form>${extra}<p id="qmsg" class="small"></p></div>`, (b, close) => {
     $('#qf', b).onchange = async e => { const f = e.target.files[0]; if (!f) return; $('#qmsg', b).textContent = 'Membaca QR…'; const t = await decodeQrFile(f); if (!t) { $('#qmsg', b).textContent = 'QR tidak terbaca. Coba foto lebih dekat dan terang.'; return; } const r = onToken(t, b); if (r !== false) close(); };
     $('#mf2', b).onsubmit = e => { e.preventDefault(); const t = new FormData(e.target).get('t').trim(); if (!t) return; const r = onToken(t, b); if (r !== false) close(); else e.target.reset(); };
   });
@@ -1112,7 +1112,7 @@ function memberDuesDialog(m) {
    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="mdpdf">${ic('down')} Unduh PDF</button></div>`, b => {
     $$('[data-kw2]', b).forEach(k => k.onclick = () => receipt(get('payments', k.dataset.kw2)));
     $('#mdpdf', b).onclick = () => pdfReport({ title: 'Rekap Iuran Anggota', subtitle: m.name, file: 'iuran_' + norm(m.name).slice(0, 30),
-      info: [['Nama', m.name], ['NIA', m.nia || '-'], ['Sekolah/unit', schName(m.schoolId)], ['Kecamatan', regName(m.regionId)], ['Kategori', KAT[m.category] || '-']],
+      info: [['Nama', m.name], ['NRA', m.nia || '-'], ['Sekolah/unit', schName(m.schoolId)], ['Kecamatan', regName(m.regionId)], ['Kategori', KAT[m.category] || '-']],
       summary: [['Total tagihan', rp(x.bill)], ['Sudah dibayar', rp(x.paid)], ['Transaksi diterima', x.n], ['Menunggu verifikasi', rp(x.wait)], ['Sisa', rp(x.sisa)]],
       sections: [
         { heading: 'Per jenis iuran', head: ['No', 'Iuran', 'Periode', 'Jatuh tempo', 'Nominal', 'Dibayar', 'Sisa', 'Status'], body: x.per.map((r, i) => [i + 1, r.d.name, r.d.period || '-', fdate(r.d.dueDate), rp(r.d.amount), rp(r.paid), rp(r.sisa), !r.sisa ? 'Lunas' : r.pending ? 'Menunggu' : 'Belum lunas']), foot: ['', 'Jumlah', '', '', rp(x.bill), rp(x.per.reduce((a, r) => a + r.paid, 0)), rp(x.sisa), ''], cols: { 0: { halign: 'center', cellWidth: 9 }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' } }, color: (i, v) => i === 7 ? (v === 'Lunas' ? PDF_OK : v === 'Menunggu' ? PDF_WARN : PDF_RED) : null },
@@ -1144,7 +1144,7 @@ VIEWS.iuran = el => {
       : t === 'anggota' ? (() => {
         const q = norm(tab.iq || ''); const rows = ms.filter(m => !q || norm(m.name).includes(q) || norm(m.nia).includes(q) || norm(schName(m.schoolId)).includes(q)).sort(sortName).map(m => [m, memberDues(m)]);
         const sum = k => rows.reduce((a, [, x]) => a + x[k], 0);
-        return `<div class="row" style="padding:10px;justify-content:space-between"><input type="search" id="iq" placeholder="Cari nama, NIA, atau sekolah" value="${esc(tab.iq || '')}" style="max-width:340px" aria-label="Cari anggota"><span class="small mute">${rows.length} anggota · dibayar ${rp(sum('paid'))} · sisa ${rp(sum('sisa'))}</span></div>
+        return `<div class="row" style="padding:10px;justify-content:space-between"><input type="search" id="iq" placeholder="Cari nama, NRA, atau sekolah" value="${esc(tab.iq || '')}" style="max-width:340px" aria-label="Cari anggota"><span class="small mute">${rows.length} anggota · dibayar ${rp(sum('paid'))} · sisa ${rp(sum('sisa'))}</span></div>
         <table class="stack"><thead><tr><th>Nama</th><th>Sekolah/unit</th><th class="num">Total tagihan</th><th class="num">Sudah dibayar</th><th class="num">Menunggu verifikasi</th><th class="num">Sisa</th><th>Status</th><th></th></tr></thead><tbody>${rows.slice(0, 300).map(([m, x]) => `<tr class="click" data-md="${esc(m.id)}"><td><b>${esc(m.name)}</b><br><span class="small mute">${esc(m.nia || '-')}</span></td><td>${esc(schName(m.schoolId))}</td><td class="num">${rp(x.bill)}</td><td class="num"><b>${rp(x.paid)}</b><br><span class="small mute">${x.n} transaksi</span></td><td class="num">${x.wait ? rp(x.wait) : '-'}</td><td class="num">${x.sisa ? rp(x.sisa) : '-'}</td><td>${!x.bill ? pill('Tidak ada tagihan') : x.sisa ? pill('Belum lunas', 'p-bad') : pill('Lunas', 'p-ok')}</td><td><button class="btn ghost sm" data-md="${esc(m.id)}">Rincian</button></td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">Nama tidak ditemukan</div></td></tr>'}</tbody></table>${rows.length > 300 ? '<p class="small mute" style="padding:10px">Menampilkan 300 pertama. Ketik nama untuk mempersempit.</p>' : ''}`;
       })()
       : t === 'bayar' ? `<table class="stack"><thead><tr><th>Tanggal</th><th>Personel</th><th>Iuran</th><th class="num">Jumlah</th><th>Metode</th><th>Bukti</th><th>Status</th><th></th></tr></thead><tbody>${pays.slice(0, 300).map(p => `<tr><td>${fdate(p.date)}</td><td>${esc(get('members', p.memberId)?.name || '-')}</td><td>${esc(get('dues', p.dueId)?.name || '-')}</td><td class="num">${rp(p.amount)}</td><td>${esc(p.method)}</td><td>${fileLink(p.proof)}</td><td>${pill(p.status === 'diterima' ? 'Diterima' : p.status === 'ditolak' ? 'Ditolak' : 'Menunggu', p.status === 'diterima' ? 'p-ok' : p.status === 'ditolak' ? 'p-bad' : 'p-warn')}</td><td class="row" style="flex-wrap:nowrap">${can.dues() && p.status === 'menunggu' ? `<button class="btn sm" data-ok="${esc(p.id)}">Terima</button><button class="btn ghost sm" data-no="${esc(p.id)}">Tolak</button>` : ''}${p.status === 'diterima' ? `<button class="btn ghost sm" data-kw="${esc(p.id)}">Kuitansi</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">Belum ada pembayaran</div></td></tr>'}</tbody></table>`
@@ -1166,7 +1166,7 @@ VIEWS.iuran = el => {
   $$('[data-no]', el).forEach(x => x.onclick = () => { const p = get('payments', x.dataset.no); St.upd('payments', p.id, { status: 'ditolak', verBy: U.id, verAt: nowIso() }); audit('verifypay', 'payments', p.memberId, 'ditolak ' + rp(p.amount)); });
   $$('[data-kw]', el).forEach(x => x.onclick = () => receipt(get('payments', x.dataset.kw)));
   $('#ipdf').onclick = () => pdfFinanceDialog(ms);
-  $('#xp').onclick = () => exportX('pemasukan_iuran', pays.filter(p => p.status === 'diterima').map(p => ({ Tanggal: p.date, Kuitansi: p.receiptNo || '', Nama: get('members', p.memberId)?.name, NIA: get('members', p.memberId)?.nia, Iuran: get('dues', p.dueId)?.name, Periode: get('dues', p.dueId)?.period, Jumlah: +p.amount, Metode: p.method })));
+  $('#xp').onclick = () => exportX('pemasukan_iuran', pays.filter(p => p.status === 'diterima').map(p => ({ Tanggal: p.date, Kuitansi: p.receiptNo || '', Nama: get('members', p.memberId)?.name, NRA: get('members', p.memberId)?.nia, Iuran: get('dues', p.dueId)?.name, Periode: get('dues', p.dueId)?.period, Jumlah: +p.amount, Metode: p.method })));
 };
 function receiptNo() { const y = new Date().getFullYear(); const n = all('payments').filter(p => (p.receiptNo || '').endsWith('/' + y)).length + 1; return `KW-${pad(n, 4)}/${y}`; }
 function receipt(p) {
@@ -1238,7 +1238,7 @@ VIEWS.event = el => {
   $('#qx') && ($('#qx').onclick = () => St.upd('events', e.id, { qr: { expires: nowIso() } }));
   $$('[data-m]', el).forEach(b => b.onclick = () => mark(e.id, b.dataset.m, b.dataset.s, 'manual'));
   $('#aq') && ($('#aq').oninput = ev => { const q = norm(ev.target.value); $$('#atb tr', el).forEach(r => r.hidden = q && !(r.dataset.n || '').includes(q)); });
-  $('#ax').onclick = () => exportX('absensi_' + norm(e.title).slice(0, 20), ps.map(m => { const r = recs[m.id]; const s = r?.s || (st === 'selesai' ? 'A' : ''); return { Nama: m.name, NIA: m.nia, 'Sekolah/Unit': schName(m.schoolId), Kecamatan: regName(m.regionId), Status: s ? ABS[s][0] : 'Belum tercatat', Waktu: r ? fdt(r.t) : '' }; }));
+  $('#ax').onclick = () => exportX('absensi_' + norm(e.title).slice(0, 20), ps.map(m => { const r = recs[m.id]; const s = r?.s || (st === 'selesai' ? 'A' : ''); return { Nama: m.name, NRA: m.nia, 'Sekolah/Unit': schName(m.schoolId), Kecamatan: regName(m.regionId), Status: s ? ABS[s][0] : 'Belum tercatat', Waktu: r ? fdt(r.t) : '' }; }));
   $('#apdf').onclick = () => pdfEvent(e);
   $('#sc') && ($('#sc').onclick = () => {
     if (st !== 'berlangsung') { toast('Absensi pindai hanya dapat dipakai saat kegiatan berlangsung', 1); return; }
@@ -1389,7 +1389,7 @@ function pdfMembers(list, filterText) {
     summary: [['Total personel', list.length], ['Laki-laki', c('gender', 'L')], ['Perempuan', c('gender', 'P')], ...Object.entries(KAT).map(([k, v]) => [v, c('category', k)]), ['Status aktif', c('status', 'aktif')], ['Nonaktif', c('status', 'nonaktif')]],
     sections: [
       { heading: 'Rekapitulasi per kecamatan', head: ['No', 'Kecamatan', 'L', 'P', 'Anggota Aktif', 'Alumni', 'Pelatih', 'Pembina', 'Jumlah'], body: regRows.map((r, i) => [i + 1, ...r]), foot: ['', 'Jumlah', ...[1, 2, 3, 4, 5, 6, 7].map(sum)], cols: { 0: { halign: 'center', cellWidth: 10 }, 2: { halign: 'center' }, 3: { halign: 'center' }, 4: { halign: 'center' }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center' }, 8: { halign: 'center', fontStyle: 'bold' } } },
-      { heading: 'Daftar personel', head: ['No', 'NIA', 'Nama lengkap', 'L/P', 'Tempat, tanggal lahir', 'Angkatan', 'Kategori', 'Sekolah/unit', 'Kecamatan', 'No HP', 'Status'],
+      { heading: 'Daftar personel', head: ['No', 'NRA', 'Nama lengkap', 'L/P', 'Tempat, tanggal lahir', 'Angkatan', 'Kategori', 'Sekolah/unit', 'Kecamatan', 'No HP', 'Status'],
         body: sorted.map((m, i) => [i + 1, m.nia || '-', m.name, m.gender || '-', [m.pob, m.dob ? fdate(m.dob) : ''].filter(Boolean).join(', ') || '-', m.gen || '-', KAT[m.category] || '-', schName(m.schoolId), regName(m.regionId), m.phone || '-', STATUS[m.status] || '-']),
         cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { cellWidth: 27 }, 2: { cellWidth: 42, fontStyle: 'bold' }, 3: { halign: 'center', cellWidth: 9 }, 5: { halign: 'center', cellWidth: 16 } },
         color: (i, v) => i === 10 ? (v === 'Aktif' ? PDF_OK : v === 'Nonaktif' ? PDF_RED : null) : null }
@@ -1426,7 +1426,7 @@ function pdfEvent(e) {
     info: [['Nama kegiatan', e.title], ['Hari, tanggal', (pdate(e.date) ? ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][pdate(e.date).getDay()] + ', ' : '') + fdate(e.date)], ['Waktu', `${e.start || '-'} – ${e.end || '-'} WIB`], ['Lokasi', e.location || '-'], ['Peserta sasaran', targetLabel(e.target) + (e.cats?.length ? ' (' + e.cats.map(k => KAT[k]).join(', ') + ')' : '')], ['Status kegiatan', EVS[st][0]], ...(e.desc ? [['Keterangan', e.desc]] : [])],
     summary: [['Jumlah sekolah/unit', sa.count], ['Total peserta', ps.length], ['Hadir', cnt('H')], ['Hadir laki-laki', sa.t.hL], ['Hadir perempuan', sa.t.hP], ['Izin', cnt('I')], ['Sakit', cnt('S')], ['Tanpa keterangan', cnt('A')], ...(belum ? [['Belum tercatat', belum]] : []), ['Persentase hadir', pct(cnt('H'), ps.length)]],
     landscape: true,
-    sections: [sa.section, { heading: 'Daftar hadir peserta', head: ['No', 'Nama', 'NIA', 'Sekolah/unit', 'Kecamatan', 'Kehadiran', 'Waktu dicatat', 'Cara'],
+    sections: [sa.section, { heading: 'Daftar hadir peserta', head: ['No', 'Nama', 'NRA', 'Sekolah/unit', 'Kecamatan', 'Kehadiran', 'Waktu dicatat', 'Cara'],
       body: ps.map((m, i) => { const r = recs[m.id], s = sOf(m); return [i + 1, m.name, m.nia || '-', schName(m.schoolId), regName(m.regionId), s ? ABS[s][0] : 'Belum tercatat', r ? fdt(r.t) : '-', r?.via || (s === 'A' && !r ? 'otomatis' : '-')]; }),
       cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 5: { halign: 'center' } },
       color: (i, v) => i === 5 ? ABS_COLOR[v] : null,
@@ -1455,7 +1455,7 @@ function pdfAttendance(ms, filterText) {
     sections: [
       { heading: 'Rekap per kegiatan', head: ['No', 'Tanggal', 'Kegiatan', 'Lokasi', 'Peserta', 'Hadir', 'Izin', 'Sakit', 'Alpa', '% Hadir'], body: rows, foot: ['', '', 'Jumlah', '', tot(4), tot(5), tot(6), tot(7), tot(8), pct(tot(5), tot(4))], cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { cellWidth: 28 }, 2: { fontStyle: 'bold' }, 4: { halign: 'center' }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center' }, 8: { halign: 'center' }, 9: { halign: 'center', fontStyle: 'bold' } } },
       sa.section,
-      { heading: 'Rekap kehadiran per personel', head: ['No', 'Nama', 'NIA', 'Sekolah/unit', 'Kecamatan', 'Diundang', 'Hadir', 'Izin', 'Sakit', 'Alpa', '% Hadir'], body: people.map((x, i) => [i + 1, x.m.name, x.m.nia || '-', schName(x.m.schoolId), regName(x.m.regionId), x.n, x.H, x.I, x.S, x.A, pct(x.H, x.n)]),
+      { heading: 'Rekap kehadiran per personel', head: ['No', 'Nama', 'NRA', 'Sekolah/unit', 'Kecamatan', 'Diundang', 'Hadir', 'Izin', 'Sakit', 'Alpa', '% Hadir'], body: people.map((x, i) => [i + 1, x.m.name, x.m.nia || '-', schName(x.m.schoolId), regName(x.m.regionId), x.n, x.H, x.I, x.S, x.A, pct(x.H, x.n)]),
         cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center' }, 8: { halign: 'center' }, 9: { halign: 'center' }, 10: { halign: 'center', fontStyle: 'bold' } },
         color: (i, v) => i === 10 && v !== '-' ? (parseInt(v) >= 75 ? PDF_OK : parseInt(v) < 50 ? PDF_RED : PDF_WARN) : null }
     ]
@@ -1491,14 +1491,14 @@ function pdfFinance(ms, from, to, withArr) {
   const sections = [
     { heading: 'Rekap per jenis iuran', head: ['No', 'Iuran', 'Periode', 'Nominal', 'Jatuh tempo', 'Sasaran', 'Lunas', 'Belum', 'Pemasukan', 'Kekurangan'], body: dueRows.map(r => r.slice(0, 10)), foot: ['', 'Jumlah', '', '', '', dueRows.reduce((s, r) => s + r[5], 0), dueRows.reduce((s, r) => s + r[6], 0), dueRows.reduce((s, r) => s + r[7], 0), rp(dueRows.reduce((s, r) => s + r[10], 0)), rp(dueRows.reduce((s, r) => s + r[11], 0))],
       cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 3: { halign: 'right' }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center' }, 8: { halign: 'right' }, 9: { halign: 'right' } } },
-    { heading: `Rincian pembayaran ${fdate(from)} s.d. ${fdate(to)}`, head: ['No', 'Tanggal', 'No. kuitansi', 'Nama', 'NIA', 'Sekolah/unit', 'Iuran', 'Metode', 'Status', 'Jumlah'],
+    { heading: `Rincian pembayaran ${fdate(from)} s.d. ${fdate(to)}`, head: ['No', 'Tanggal', 'No. kuitansi', 'Nama', 'NRA', 'Sekolah/unit', 'Iuran', 'Metode', 'Status', 'Jumlah'],
       body: inRange.map((p, i) => { const m = get('members', p.memberId) || {}, d = get('dues', p.dueId) || {}; return [i + 1, fdate(p.date), p.receiptNo || '-', m.name || '-', m.nia || '-', schName(m.schoolId), [d.name, d.period].filter(Boolean).join(' ') || '-', p.method === 'transfer' ? 'Transfer' : 'Tunai', p.status === 'diterima' ? 'Diterima' : p.status === 'menunggu' ? 'Menunggu' : 'Ditolak', rp(p.amount)]; }),
       foot: ['', '', '', 'Total diterima', '', '', '', '', '', rp(sumP(ok))],
       cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { cellWidth: 30 }, 3: { fontStyle: 'bold' }, 9: { halign: 'right' } },
       color: (i, v) => i === 8 ? (v === 'Diterima' ? PDF_OK : v === 'Menunggu' ? PDF_WARN : PDF_RED) : null },
     { heading: 'Pemasukan menurut metode', head: ['Metode', 'Jumlah transaksi', 'Nilai'], body: byMethod, foot: ['Total', ok.length, rp(sumP(ok))], cols: { 1: { halign: 'center' }, 2: { halign: 'right' } } }
   ];
-  if (withArr) sections.push({ heading: 'Daftar tunggakan', note: 'Personel yang belum lunas untuk iuran yang jatuh tempo sampai ' + fdate(to) + '.', head: ['No', 'Nama', 'NIA', 'Sekolah/unit', 'Kecamatan', 'Iuran', 'Jatuh tempo', 'Kekurangan', 'Keterangan'],
+  if (withArr) sections.push({ heading: 'Daftar tunggakan', note: 'Personel yang belum lunas untuk iuran yang jatuh tempo sampai ' + fdate(to) + '.', head: ['No', 'Nama', 'NRA', 'Sekolah/unit', 'Kecamatan', 'Iuran', 'Jatuh tempo', 'Kekurangan', 'Keterangan'],
     body: arr.map(([m, d, k, pend], i) => [i + 1, m.name, m.nia || '-', schName(m.schoolId), regName(m.regionId), [d.name, d.period].filter(Boolean).join(' '), fdate(d.dueDate), rp(k), pend ? 'Menunggu verifikasi' : 'Belum bayar']),
     foot: ['', 'Jumlah', '', '', '', '', '', rp(arr.reduce((s, x) => s + x[2], 0)), ''],
     cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 7: { halign: 'right' } },
@@ -1677,7 +1677,7 @@ VIEWS.profil = el => {
   el.innerHTML = `<div class="ph"><div><h1>Profil Akun</h1><p class="mute">${esc(ROLES[U.role])} · ${esc(scopeLabel())}</p></div><button class="btn red" id="lo">${ic('out')} Keluar</button></div>
   <div class="grid g2"><div class="card"><dl class="kv"><dt>Nama</dt><dd>${esc(U.name)}</dd><dt>Nama pengguna</dt><dd>${esc(U.username)}</dd><dt>Peran</dt><dd>${esc(ROLES[U.role])}</dd><dt>Cakupan</dt><dd>${esc(scopeLabel())}</dd><dt>Masuk terakhir</dt><dd>${U.lastLogin ? fdt(U.lastLogin) : '-'}</dd></dl></div>
   <form class="card grid" id="pw"><h2>Ganti kata sandi</h2><label class="f">Kata sandi lama<input type="password" name="o" required autocomplete="current-password"></label><label class="f">Kata sandi baru (min. 8)<input type="password" name="n" minlength="8" required autocomplete="new-password"></label><p id="pe" class="small" style="color:var(--red)"></p><button class="btn">Simpan</button></form>
-  ${m ? `<div class="card"><h2 style="margin-bottom:10px">Data personel saya</h2><dl class="kv"><dt>NIA</dt><dd>${esc(m.nia || '-')}</dd><dt>Kategori</dt><dd>${esc(KAT[m.category])}</dd><dt>Sekolah/unit</dt><dd>${esc(schName(m.schoolId))}</dd><dt>Angkatan</dt><dd>${esc(m.gen)}</dd><dt>No HP</dt><dd>${esc(m.phone || '-')}</dd></dl><p class="small mute">Perubahan data diajukan melalui admin sekolah/kecamatan.</p></div>` : ''}</div>`;
+  ${m ? `<div class="card"><h2 style="margin-bottom:10px">Data personel saya</h2><dl class="kv"><dt>NRA</dt><dd>${esc(m.nia || '-')}</dd><dt>Kategori</dt><dd>${esc(KAT[m.category])}</dd><dt>Sekolah/unit</dt><dd>${esc(schName(m.schoolId))}</dd><dt>Angkatan</dt><dd>${esc(m.gen)}</dd><dt>No HP</dt><dd>${esc(m.phone || '-')}</dd></dl><p class="small mute">Perubahan data diajukan melalui admin sekolah/kecamatan.</p></div>` : ''}</div>`;
   $('#lo').onclick = logout;
   $('#pw').onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target);
     if (SB) { const r1 = await St.sb.auth.signInWithPassword({ email: toEmail(U.username), password: fd.get('o') }); if (r1.error) { $('#pe').textContent = 'Kata sandi lama salah'; return; } const r2 = await St.sb.auth.updateUser({ password: fd.get('n') }); if (r2.error) { $('#pe').textContent = r2.error.message; return; } audit('update', 'users', U.id, 'ganti sandi'); e.target.reset(); toast('Kata sandi diperbarui'); return; }
@@ -1716,15 +1716,15 @@ VIEWS.pengaturan = el => {
   const users = all('users').sort((a, b) => a.username.localeCompare(b.username));
   el.innerHTML = `<div class="ph"><div><h1>Pengaturan</h1><p class="mute">Konfigurasi sistem, akun, dan data master</p></div></div>
   <div class="tabs">${[['pengguna', 'Pengguna & hak akses'], ['wilayah', 'Kecamatan'], ['sekolah', 'Sekolah/unit'], ['kebijakan', 'Kebijakan & modul'], ['data', 'Cadangan data']].map(([k, l]) => `<button data-t="${k}" class="${t === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-  ${t === 'pengguna' ? `${pendingUsers().length ? `<div class="card" style="padding:6px 8px;border-color:var(--gold)"><div style="padding:10px"><h2>${pendingUsers().length} pendaftaran menunggu persetujuan</h2><p class="small mute">Periksa data diri sebelum menyetujui. Saat disetujui, akun diaktifkan dan data personel disahkan beserta NIA-nya.</p></div><div class="scroll"><table class="stack"><thead><tr><th>Nama</th><th>Nama pengguna</th><th>Sekolah/unit</th><th>Angkatan</th><th>No HP</th><th>Daftar</th><th></th></tr></thead><tbody>${pendingUsers().map(u => { const m = get('members', u.memberId) || {}; return `<tr><td><b>${esc(u.name)}</b><br><span class="small mute">${esc(KAT[m.category] || '-')} · ${m.gender === 'P' ? 'Perempuan' : 'Laki-laki'}</span></td><td>${esc(u.username)}</td><td>${esc(schName(m.schoolId))}<br><span class="small mute">Kec. ${esc(regName(m.regionId))}</span></td><td>${esc(m.gen || '-')}</td><td>${esc(m.phone || '-')}</td><td class="small">${u.createdAt ? fdt(u.createdAt) : '-'}</td><td><span class="row" style="flex-wrap:nowrap">${m.id ? `<button class="btn ghost sm" data-pv="${esc(m.id)}">Lihat data</button>` : ''}<button class="btn sm" data-pok="${esc(u.id)}">Setujui</button><button class="btn ghost sm" data-pno="${esc(u.id)}" style="color:var(--red)">Tolak</button></span></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}<div class="card" style="padding:6px 8px"><div class="row" style="justify-content:space-between;padding:10px"><h2>${users.length} akun</h2><span class="row">${users.some(u => u.demo) ? '<button class="btn ghost sm" id="deldemo">Nonaktifkan akun contoh</button>' : ''}<button class="btn sm" id="nu">${ic('plus')} Buat akun</button></span></div><div class="scroll"><table class="stack"><thead><tr><th>Nama pengguna</th><th>Nama</th><th>Peran</th><th>Cakupan</th><th>Status</th><th>Masuk terakhir</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.name)}</td><td>${esc(ROLES[u.role])}</td><td>${esc(u.role === 'admin_kec' ? regName(u.regionId) : u.role === 'admin_sekolah' ? schName(u.schoolId) : u.role === 'personel' ? (get('members', u.memberId)?.name || '-') : 'Kabupaten')}</td><td>${u.active !== false ? pill('Aktif', 'p-ok') : u.pending ? pill('Menunggu persetujuan', 'p-warn') : u.rejected ? pill('Ditolak', 'p-bad') : pill('Nonaktif', 'p-bad')}${u.demo ? ' ' + pill('Contoh', 'p-gold') : ''}</td><td class="small">${u.lastLogin ? fdt(u.lastLogin) : '-'}</td><td>${u.id !== U.id ? `<button class="btn ghost sm" data-eu="${esc(u.id)}">Ubah</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
+  ${t === 'pengguna' ? `${pendingUsers().length ? `<div class="card" style="padding:6px 8px;border-color:var(--gold)"><div style="padding:10px"><h2>${pendingUsers().length} pendaftaran menunggu persetujuan</h2><p class="small mute">Periksa data diri sebelum menyetujui. Saat disetujui, akun diaktifkan dan data personel disahkan beserta NRA-nya.</p></div><div class="scroll"><table class="stack"><thead><tr><th>Nama</th><th>Nama pengguna</th><th>Sekolah/unit</th><th>Angkatan</th><th>No HP</th><th>Daftar</th><th></th></tr></thead><tbody>${pendingUsers().map(u => { const m = get('members', u.memberId) || {}; return `<tr><td><b>${esc(u.name)}</b><br><span class="small mute">${esc(KAT[m.category] || '-')} · ${m.gender === 'P' ? 'Perempuan' : 'Laki-laki'}</span></td><td>${esc(u.username)}</td><td>${esc(schName(m.schoolId))}<br><span class="small mute">Kec. ${esc(regName(m.regionId))}</span></td><td>${esc(m.gen || '-')}</td><td>${esc(m.phone || '-')}</td><td class="small">${u.createdAt ? fdt(u.createdAt) : '-'}</td><td><span class="row" style="flex-wrap:nowrap">${m.id ? `<button class="btn ghost sm" data-pv="${esc(m.id)}">Lihat data</button>` : ''}<button class="btn sm" data-pok="${esc(u.id)}">Setujui</button><button class="btn ghost sm" data-pno="${esc(u.id)}" style="color:var(--red)">Tolak</button></span></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}<div class="card" style="padding:6px 8px"><div class="row" style="justify-content:space-between;padding:10px"><h2>${users.length} akun</h2><span class="row">${users.some(u => u.demo) ? '<button class="btn ghost sm" id="deldemo">Nonaktifkan akun contoh</button>' : ''}<button class="btn sm" id="nu">${ic('plus')} Buat akun</button></span></div><div class="scroll"><table class="stack"><thead><tr><th>Nama pengguna</th><th>Nama</th><th>Peran</th><th>Cakupan</th><th>Status</th><th>Masuk terakhir</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.name)}</td><td>${esc(ROLES[u.role])}</td><td>${esc(u.role === 'admin_kec' ? regName(u.regionId) : u.role === 'admin_sekolah' ? schName(u.schoolId) : u.role === 'personel' ? (get('members', u.memberId)?.name || '-') : 'Kabupaten')}</td><td>${u.active !== false ? pill('Aktif', 'p-ok') : u.pending ? pill('Menunggu persetujuan', 'p-warn') : u.rejected ? pill('Ditolak', 'p-bad') : pill('Nonaktif', 'p-bad')}${u.demo ? ' ' + pill('Contoh', 'p-gold') : ''}</td><td class="small">${u.lastLogin ? fdt(u.lastLogin) : '-'}</td><td>${u.id !== U.id ? `<button class="btn ghost sm" data-eu="${esc(u.id)}">Ubah</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
     : t === 'wilayah' ? masterTable('regions', 'Kecamatan', regionsSorted(), r => `${all('schools').filter(s => s.regionId === r.id).length} sekolah · ${all('members').filter(m => m.regionId === r.id).length} personel`)
     : t === 'sekolah' ? masterTable('schools', 'Sekolah/unit', schoolsSorted(), s => `Kec. ${regName(s.regionId)} · ${all('members').filter(m => m.schoolId === s.id).length} personel`)
     : t === 'kebijakan' ? `<form class="card grid" id="pol" style="max-width:720px"><h2>Kebijakan data</h2>
      <label class="chk"><input type="checkbox" name="kecVerify" ${c.kecVerify ? 'checked' : ''}> Admin kecamatan boleh menyetujui data personel di wilayahnya (persetujuan bertingkat)</label>
      <label class="chk"><input type="checkbox" name="duesEnabled" ${c.duesEnabled ? 'checked' : ''}> Gunakan modul iuran dan pembayaran</label>
      <label class="chk"><input type="checkbox" name="selfReg" ${c.selfReg !== false ? 'checked' : ''}> Izinkan anggota mendaftar akun sendiri dari halaman masuk (akun aktif setelah disetujui admin)</label>
-     <div class="fg"><label class="f">Awalan nomor induk anggota (NIA)<input type="text" name="niaPrefix" value="${esc(c.niaPrefix)}" required></label><label class="f">Masa berlaku kartu (tahun, 0 = tanpa batas)<input type="number" name="cardYears" min="0" max="10" value="${esc(c.cardYears)}"></label></div>
-     <p class="small mute">Format NIA: AWALAN.TT.KK.NNNN (TT = dua digit angkatan, KK = kode kecamatan menurut urutan abjad, NNNN = nomor urut). Contoh: ${esc(c.niaPrefix)}.25.14.0007. Sesuaikan setelah format resmi disepakati pengurus.</p>
+     <div class="fg"><label class="f">Awalan nomor registrasi anggota (NRA)<input type="text" name="niaPrefix" value="${esc(c.niaPrefix)}" required></label><label class="f">Masa berlaku kartu (tahun, 0 = tanpa batas)<input type="number" name="cardYears" min="0" max="10" value="${esc(c.cardYears)}"></label></div>
+     <p class="small mute">Format NRA: AWALAN.TT.KK.NNNN (TT = dua digit angkatan, KK = kode kecamatan menurut urutan abjad, NNNN = nomor urut). Contoh: ${esc(c.niaPrefix)}.25.14.0007. Sesuaikan setelah format resmi disepakati pengurus.</p>
      <button class="btn">Simpan kebijakan</button></form>`
     : `<div class="card grid" style="max-width:720px"><h2>Cadangan & pemulihan</h2><p class="mute">Unduh seluruh data sebagai berkas JSON secara berkala. Berkas cadangan dapat dipulihkan ke sistem ini atau dimigrasikan ke PostgreSQL/Supabase saat produksi.</p><div class="row"><button class="btn" id="bk">${ic('down')} Unduh cadangan lengkap</button><label class="btn ghost">${ic('up')} Pulihkan dari cadangan<input type="file" id="rs" accept=".json" hidden></label></div><p id="rsp" class="small mute"></p>
      <h2 style="margin-top:10px">Data contoh</h2><p class="mute">Menambahkan 32 kecamatan Kuningan, sekolah, ±150 personel fiktif, kepengurusan, kegiatan, iuran, surat, pengumuman, dan akun contoh tiap peran (sandi paskibra123). Data yang sudah ada tidak dihapus.</p><div class="row"><button class="btn gold" id="sd" ${all('members').filter(m => m.sample).length >= 140 ? 'disabled' : ''}>Isi data contoh</button>${all('members').filter(m => m.sample).length >= 140 ? '<span class="small mute">Data contoh sudah terisi.</span>' : ''}</div><p id="sdp" class="small mute"></p>
