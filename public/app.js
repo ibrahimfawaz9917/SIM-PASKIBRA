@@ -1703,7 +1703,7 @@ const TEMPLATES = {
 };
 const tglPanjang = s => { const d = pdate(s); return d && !isNaN(d) ? `${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()}` : ''; };
 function sigImg(file) {
-  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const s = Math.min(1, 500 / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res({ src: c.toDataURL('image/png'), w: c.width, h: c.height }); }; im.onerror = rej; im.src = r.result; }; r.onerror = rej; r.readAsDataURL(file); });
+  return new Promise((res, rej) => { const r = typeof file === 'string' ? { readAsDataURL() { this.result = file; this.onload(); } } : new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const s = Math.min(1, 500 / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); const x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height); try { const d = x.getImageData(0, 0, c.width, c.height), p = d.data; for (let i = 0; i < p.length; i += 4) { const mn = Math.min(p[i], p[i + 1], p[i + 2]); if (mn >= 235) p[i + 3] = 0; else if (mn > 200) p[i + 3] = Math.min(p[i + 3], Math.round((235 - mn) / 35 * 255)); } x.putImageData(d, 0, 0); } catch (e) { } res({ src: c.toDataURL('image/png'), w: c.width, h: c.height }); }; im.onerror = rej; im.src = r.result; }; r.onerror = rej; r.readAsDataURL(file); });
 }
 // Teks rata kiri-kanan dengan **tebal**; mengembalikan y setelah paragraf
 function pdfRich(doc, text, x, y, w, lh, indent = 0) {
@@ -1731,7 +1731,7 @@ async function letterPdf(v) {
   // Kotak tujuan
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
   const bx = 122, bw = R - bx + 2; const bl = [`Kuningan, ${tglPanjang(v.tanggal)}`, 'Kepada', ...doc.splitTextToSize(v.kepada || '', bw - 6), 'Di', v.di || 'Tempat'];
-  doc.setLineWidth(0.3); doc.rect(bx, 42, bw, bl.length * 5 + 5); bl.forEach((t, i) => doc.text(t, bx + 3, 48 + i * 5));
+  bl.forEach((t, i) => doc.text(t, bx + 3, 48 + i * 5));
   y = Math.max(y, 42 + bl.length * 5 + 5) + 12;
   doc.setFontSize(12); doc.setFont('times', 'bold'); doc.text(v.salam1, L + 1, y); y += lh * 2;
   doc.setFont('times', 'normal');
@@ -1854,7 +1854,7 @@ function templates() {
    <p id="terr" class="small" style="color:var(--red);margin:0"></p>
    <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" id="pv">Pratinjau PDF</button><button class="btn">Unduh PDF</button></div></form>`, (b, close) => {
     const f = $('#tf', b), q = n => $(`[name=${n}]`, f);
-    let cap = mem.cap || null;
+    let cap = mem.cap || null; if (cap) sigImg(cap.src).then(c => { cap = c; }).catch(() => { });
     q('capf').onchange = async e => { const fl = e.target.files[0]; if (!fl) return; try { cap = await sigImg(fl); $('#capv', b).innerHTML = `<img src="${esc(cap.src)}" alt="" style="height:44px">`; } catch (x) { toast('Gambar cap tidak dapat dibaca', 1); } };
     const applyTpl = () => { const t = TEMPLATES[q('t').value]; q('perihal').value = t.perihal; q('kepada').value = t.kepada; q('pembuka').value = t.pembuka; q('penutup').value = t.penutup; q('nomor').value = nextLetterNo(t.kategori); };
     q('t').onchange = applyTpl; applyTpl();
