@@ -1669,7 +1669,7 @@ const canSeeLetter = l => isAdm() || U.role === 'sekretaris' || (l.access === 'k
 VIEWS.surat = el => {
   const q = norm(tab.sq || ''), fk = tab.sk || '', ft = tab.st || '';
   const ls = all('letters').filter(canSeeLetter).filter(l => (!q || norm(l.no + l.subject + l.party).includes(q)) && (!fk || l.category === fk) && (!ft || l.type === ft)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  el.innerHTML = `<div class="ph"><div><h1>Surat & Arsip</h1><p class="mute">${ls.length} dokumen</p></div>${can.letters() ? `<div class="row"><button class="btn ghost" id="tpl">Buat surat (PDF)</button><button class="btn gold" id="nl">${ic('plus')} Catat surat/dokumen</button></div>` : ''}</div>
+  el.innerHTML = `<div class="ph"><div><h1>Surat & Arsip</h1><p class="mute">${ls.length} dokumen</p></div>${can.letters() ? `<div class="row"><button class="btn ghost" id="rk">Rekap (PDF)</button><button class="btn ghost" id="tpl">Buat surat (PDF)</button><button class="btn gold" id="nl">${ic('plus')} Catat surat/dokumen</button></div>` : ''}</div>
   <div class="card filters"><input type="search" id="sq" placeholder="Cari nomor, perihal, pengirim/penerima" value="${esc(tab.sq || '')}" aria-label="Cari"><select id="sk" aria-label="Kategori"><option value="">Semua kategori</option>${SURAT_KAT.map(k => `<option ${fk === k ? 'selected' : ''}>${k}</option>`).join('')}</select><select id="st2" aria-label="Jenis"><option value="">Masuk & keluar</option><option value="masuk" ${ft === 'masuk' ? 'selected' : ''}>Surat masuk</option><option value="keluar" ${ft === 'keluar' ? 'selected' : ''}>Surat keluar</option><option value="arsip" ${ft === 'arsip' ? 'selected' : ''}>Arsip/dokumen</option></select></div>
   <div class="card" style="padding:6px 8px"><div class="scroll"><table class="stack"><thead><tr><th>Tanggal</th><th>Nomor</th><th>Perihal</th><th>Jenis</th><th>Kategori</th><th>Pengirim/penerima</th><th>Berkas</th><th>Akses</th><th></th></tr></thead><tbody>${ls.map(l => `<tr><td>${fdate(l.date)}</td><td>${esc(l.no || '-')}</td><td><b>${esc(l.subject)}</b></td><td>${pill(l.type === 'masuk' ? 'Masuk' : l.type === 'keluar' ? 'Keluar' : 'Arsip', l.type === 'masuk' ? 'p-nav' : l.type === 'keluar' ? 'p-gold' : '')}</td><td>${esc(l.category)}</td><td>${esc(l.party || '-')}</td><td>${fileLink(l.file)}</td><td class="small">${esc(AKSES[l.access] || '-')}</td><td>${can.letters() ? `<button class="btn ghost sm" data-el="${esc(l.id)}">Ubah</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9"><div class="empty">Belum ada surat atau arsip</div></td></tr>'}</tbody></table></div></div>`;
   let tmr; $('#sq').oninput = e => { clearTimeout(tmr); tmr = setTimeout(() => { tab.sq = e.target.value; render(); const f = $('#sq'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 250); };
@@ -1677,6 +1677,7 @@ VIEWS.surat = el => {
   $('#nl') && ($('#nl').onclick = () => letterForm());
   $$('[data-el]', el).forEach(x => x.onclick = () => letterForm(get('letters', x.dataset.el)));
   $('#tpl') && ($('#tpl').onclick = templates);
+  $('#rk') && ($('#rk').onclick = rekapSurat);
 };
 function nextLetterNo(cat) { const d = new Date(), y = d.getFullYear(); const n = all('letters').filter(l => l.type === 'keluar' && String(l.date).startsWith(y)).length + 1; const code = { Undangan: 'UND', 'Surat Tugas': 'ST', SK: 'SK', Pemberitahuan: 'PEMB' }[cat] || 'SEK'; return `${pad(n, 3)}/PASKIBRA-KNG/${ROMAN[d.getMonth()]}/${y}`; }
 function letterForm(l = { type: 'keluar', category: 'Undangan', date: today(), access: 'kab' }) {
@@ -1723,15 +1724,7 @@ async function letterPdf(v) {
   if (!window.jspdf) { toast('Pustaka PDF belum termuat. Periksa koneksi internet lalu muat ulang halaman.', 1); return null; }
   const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth(), L = 22, R = W - 20, TW = R - L, lh = 5.6;
-  const lg = await logoPng();
-  if (lg) doc.addImage(lg, 'PNG', L - 4, 9, 27, 27);
-  const cx = W / 2 + 10; doc.setTextColor(0);
-  doc.setFont('times', 'bold'); doc.setFontSize(15); doc.text(v.kop.l1, cx, 16, { align: 'center' }); doc.text(v.kop.l2, cx, 22, { align: 'center' });
-  doc.setFont('times', 'normal'); doc.setFontSize(11.5); doc.text(v.kop.addr, cx, 28, { align: 'center' });
-  const p1 = 'Email: ', p2 = ', Website: '; const tw = doc.getTextWidth(p1 + v.kop.email + p2 + v.kop.web); let ex = cx - tw / 2;
-  const seg = (t, link) => { doc.setTextColor(...(link ? [0, 0, 238] : [0, 0, 0])); doc.text(t, ex, 33.5); const w = doc.getTextWidth(t); if (link) { doc.setDrawColor(0, 0, 238); doc.setLineWidth(0.2); doc.line(ex, 34.1, ex + w, 34.1); } ex += w; };
-  seg(p1); seg(v.kop.email, 1); seg(p2); seg(v.kop.web, 1); doc.setTextColor(0);
-  doc.setDrawColor(0); doc.setLineWidth(1.1); doc.line(L - 6, 37.5, R + 2, 37.5); doc.setLineWidth(0.3); doc.line(L - 6, 39, R + 2, 39);
+  drawKop(doc, await logoPng(), v.kop);
   // Nomor / Lampiran / Perihal
   doc.setFontSize(12); let y = 49;
   [['Nomor', v.nomor], ['Lampiran', v.lampiran || '-'], ['Perihal', v.perihal]].forEach(([k, t], i) => { doc.setFont('times', 'normal'); doc.text(k, L, y); doc.text(':', L + 30, y); doc.setFont('times', i === 2 ? 'bold' : 'normal'); const ls = doc.splitTextToSize(t || '-', 58); doc.text(ls, L + 32, y); y += lh * ls.length; });
@@ -1752,14 +1745,90 @@ async function letterPdf(v) {
   const sign = (s, x, y0) => {
     if (!s || !s.nama) return y0; doc.setFont('times', 'normal'); doc.setFontSize(12);
     const jl = String(s.jabatan || '').split('\n'); jl.forEach((t, i) => doc.text(t, x, y0 + i * lh, { align: 'center' }));
-    const ys = y0 + (jl.length - 1) * lh; if (s.img) { const h = 17, w = Math.min(50, h * s.img.w / s.img.h); doc.addImage(s.img.src, 'PNG', x - w / 2, ys + 2, w, h); }
+    const ys = y0 + (jl.length - 1) * lh;
+    if (s.cap) { const cs = 29, cw = cs * Math.min(1.4, s.cap.w / s.cap.h); try { doc.setGState(new doc.GState({ opacity: 0.9 })); } catch (e) { } doc.addImage(s.cap.src, 'PNG', x - cw - 3, ys + 1, cw, cs); try { doc.setGState(new doc.GState({ opacity: 1 })); } catch (e) { } }
+    if (s.img) { const h = 17, w = Math.min(50, h * s.img.w / s.img.h); doc.addImage(s.img.src, 'PNG', x - w / 2 + (s.cap ? 10 : 0), ys + 2, w, h); }
     const yn = ys + 22; doc.setFont('times', 'bold'); doc.text(s.nama, x, yn, { align: 'center' }); const nw = doc.getTextWidth(s.nama); doc.setLineWidth(0.3); doc.line(x - nw / 2, yn + 0.8, x + nw / 2, yn + 0.8);
     if (s.nra) doc.text(s.nra, x, yn + lh, { align: 'center' }); return yn + lh * (s.nra ? 2 : 1);
   };
   const two = v.ttd.a?.nama && v.ttd.b?.nama;
-  const y1 = Math.max(sign(v.ttd.a, two ? L + TW * 0.22 : W / 2, y), two ? sign(v.ttd.b, L + TW * 0.78, y) : 0);
-  if (v.ttd.c?.nama) sign({ ...v.ttd.c, jabatan: 'Mengetahui,\n' + v.ttd.c.jabatan }, W / 2, y1 + lh);
+  const capOn = k => v.cap && v.capAt === k ? v.cap : null;
+  const y1 = Math.max(sign(v.ttd.a?.nama ? { ...v.ttd.a, cap: capOn('a') } : null, two ? L + TW * 0.22 : W / 2, y), two ? sign({ ...v.ttd.b, cap: capOn('b') }, L + TW * 0.78, y) : (!v.ttd.a?.nama ? sign({ ...v.ttd.b, cap: capOn('b') }, W / 2, y) : 0));
+  if (v.ttd.c?.nama) sign({ ...v.ttd.c, cap: capOn('c'), jabatan: 'Mengetahui,\n' + v.ttd.c.jabatan }, W / 2, y1 + lh);
   return doc;
+}
+function drawKop(doc, lg, kop) {
+  const W = doc.internal.pageSize.getWidth(), L = 22, R = W - 20;
+  if (lg) doc.addImage(lg, 'PNG', L - 4, 9, 27, 27);
+  const cx = W / 2 + 10; doc.setTextColor(0);
+  doc.setFont('times', 'bold'); doc.setFontSize(15); doc.text(kop.l1, cx, 16, { align: 'center' }); doc.text(kop.l2, cx, 22, { align: 'center' });
+  doc.setFont('times', 'normal'); doc.setFontSize(11.5); doc.text(kop.addr, cx, 28, { align: 'center' });
+  const p1 = 'Email: ', p2 = ', Website: '; const tw = doc.getTextWidth(p1 + kop.email + p2 + kop.web); let ex = cx - tw / 2;
+  const seg = (t, link) => { doc.setTextColor(...(link ? [0, 0, 238] : [0, 0, 0])); doc.text(t, ex, 33.5); const w = doc.getTextWidth(t); if (link) { doc.setDrawColor(0, 0, 238); doc.setLineWidth(0.2); doc.line(ex, 34.1, ex + w, 34.1); } ex += w; };
+  seg(p1); seg(kop.email, 1); seg(p2); seg(kop.web, 1); doc.setTextColor(0);
+  doc.setDrawColor(0); doc.setLineWidth(1.1); doc.line(L - 6, 37.5, R + 2, 37.5); doc.setLineWidth(0.3); doc.line(L - 6, 39, R + 2, 39);
+}
+let pdfLibP = null;
+const loadPdfLib = () => window.PDFLib ? Promise.resolve(window.PDFLib) : (pdfLibP = pdfLibP || new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js'; sc.onload = () => res(window.PDFLib); sc.onerror = () => { pdfLibP = null; rej(new Error('Pustaka penggabung PDF tidak termuat')); }; document.head.appendChild(sc); }));
+async function fileBytes(f) {
+  let url = f.url;
+  if (f.path && SB) { const { data, error } = await St.sb.storage.from('berkas').createSignedUrl(f.path, 300); if (error) throw error; url = data.signedUrl; }
+  if (!url) return null;
+  const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
+  const ct = r.headers.get('content-type') || ''; const buf = new Uint8Array(await r.arrayBuffer());
+  const kind = buf[0] === 0x25 && buf[1] === 0x50 ? 'pdf' : buf[0] === 0x89 && buf[1] === 0x50 ? 'png' : buf[0] === 0xFF && buf[1] === 0xD8 ? 'jpg' : /pdf/.test(ct) ? 'pdf' : '';
+  return { buf, kind };
+}
+function rekapSurat() {
+  const y = new Date().getFullYear();
+  modal('Rekap surat masuk & keluar', `<form class="grid" id="rkf"><div class="fg"><label class="f">Dari tanggal<input type="date" name="d1" value="${y}-01-01" required></label><label class="f">Sampai tanggal<input type="date" name="d2" value="${today()}" required></label><label class="f">Jenis<select name="jt"><option value="">Masuk & keluar</option><option value="masuk">Surat masuk saja</option><option value="keluar">Surat keluar saja</option></select></label></div>
+   <label class="chk"><input type="checkbox" name="lamp"> Sertakan lampiran berkas surat (berkas PDF/gambar tiap surat digabung di belakang rekap)</label>
+   <p id="rke" class="small" style="margin:0;color:var(--red)"></p><div class="row" style="justify-content:flex-end"><button class="btn">Unduh rekap PDF</button></div></form>`, (b, close) => {
+    $('#rkf', b).onsubmit = async e => {
+      e.preventDefault(); const fd = new FormData(e.target), d1 = fd.get('d1'), d2 = fd.get('d2'), jt = fd.get('jt'), lamp = !!fd.get('lamp'), bt = $('#rkf button.btn', b);
+      if (!window.jspdf || !jspdf.jsPDF.API.autoTable) { $('#rke', b).textContent = 'Pustaka PDF belum termuat. Periksa koneksi internet lalu muat ulang halaman.'; return; }
+      const ls = all('letters').filter(canSeeLetter).filter(l => (l.type === 'masuk' || l.type === 'keluar') && (!jt || l.type === jt) && String(l.date) >= d1 && String(l.date) <= d2).sort((a, c) => String(a.date).localeCompare(String(c.date)) || String(a.no).localeCompare(String(c.no)));
+      if (!ls.length) { $('#rke', b).textContent = 'Tidak ada surat pada rentang tanggal ini.'; return; }
+      bt.disabled = true; bt.textContent = 'Menyiapkan…';
+      try {
+        const kop = { ...KOP, ...(JSON.parse(localStorage.getItem('sim-surat') || '{}').kop || {}) };
+        const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4' }); const W = doc.internal.pageSize.getWidth();
+        drawKop(doc, await logoPng(), kop);
+        doc.setFont('times', 'bold'); doc.setFontSize(13); doc.text('REKAP SURAT ' + (jt === 'masuk' ? 'MASUK' : jt === 'keluar' ? 'KELUAR' : 'MASUK DAN KELUAR'), W / 2, 49, { align: 'center' });
+        doc.setFont('times', 'normal'); doc.setFontSize(11); doc.text(`Periode ${tglPanjang(d1)} s.d. ${tglPanjang(d2)}`, W / 2, 55, { align: 'center' });
+        let y = 62; const withFile = [];
+        for (const [t, title, who] of [['masuk', 'A. Surat Masuk', 'Pengirim'], ['keluar', 'B. Surat Keluar', 'Penerima']]) {
+          if (jt && jt !== t) continue; const rows = ls.filter(l => l.type === t);
+          doc.setFont('times', 'bold'); doc.setFontSize(11.5); doc.text(`${jt ? '' : title + ' '}(${rows.length} surat)`.trim(), 16, y);
+          doc.autoTable({ startY: y + 2, margin: { left: 16, right: 16 }, theme: 'grid', styles: { font: 'times', fontSize: 9.5, cellPadding: 1.6, textColor: 20, lineColor: 120, lineWidth: 0.15 }, headStyles: { fillColor: [200, 16, 46], textColor: 255, fontStyle: 'bold' },
+            head: [['No', 'Tanggal', 'Nomor surat', 'Perihal', who, 'Kategori', 'Lampiran']],
+            body: rows.length ? rows.map((l, i) => { const has = !!(l.file && (l.file.path || l.file.url)); if (has && lamp) withFile.push(l); return [i + 1, fdate(l.date), l.no || '-', l.subject || '-', l.party || '-', l.category || '-', has ? (lamp ? 'Lamp. ' + withFile.length : 'Ada') : '-']; }) : [[{ content: 'Tidak ada surat', colSpan: 7, styles: { halign: 'center' } }]],
+            columnStyles: { 0: { cellWidth: 9, halign: 'center' }, 1: { cellWidth: 21 }, 2: { cellWidth: 42 }, 6: { cellWidth: 18, halign: 'center' } } });
+          y = doc.lastAutoTable.finalY + 9;
+        }
+        if (y > 262) { doc.addPage(); y = 25; }
+        doc.setFont('times', 'normal'); doc.setFontSize(11); doc.text(`Kuningan, ${tglPanjang(today())}`, W - 60, y + 4, { align: 'center' }); doc.text('Sekretaris', W - 60, y + 10, { align: 'center' });
+        const sek = currentHolder('Sekretaris'); doc.setFont('times', 'bold'); doc.text(sek || '(………………………)', W - 60, y + 32, { align: 'center' });
+        let out = doc.output('arraybuffer'); const fn = `rekap_surat_${d1}_${d2}.pdf`; let skipped = 0;
+        if (lamp && withFile.length) {
+          bt.textContent = 'Menggabungkan lampiran…';
+          const { PDFDocument, StandardFonts, rgb } = await loadPdfLib();
+          const pd = await PDFDocument.load(out); const font = await pd.embedFont(StandardFonts.TimesRomanBold);
+          for (let i = 0; i < withFile.length; i++) {
+            const l = withFile[i]; const label = `Lampiran ${i + 1}: ${l.no || '-'} - ${l.subject || ''}`.slice(0, 110).replace(/[^\x20-\x7E]/g, '-');
+            try {
+              const fb = await fileBytes(l.file); if (!fb || !fb.kind) { skipped++; continue; }
+              if (fb.kind === 'pdf') { const src = await PDFDocument.load(fb.buf, { ignoreEncryption: true }); const pages = await pd.copyPages(src, src.getPageIndices()); pages.forEach((pg, j) => { pd.addPage(pg); if (j === 0) { const { height } = pg.getSize(); pg.drawText(label, { x: 20, y: height - 14, size: 8, font, color: rgb(.78, .06, .18) }); } }); }
+              else { const img = fb.kind === 'png' ? await pd.embedPng(fb.buf) : await pd.embedJpg(fb.buf); const pg = pd.addPage([595.28, 841.89]); pg.drawText(label, { x: 40, y: 805, size: 10, font, color: rgb(.78, .06, .18) }); const sc = Math.min(515 / img.width, 740 / img.height, 1.5); pg.drawImage(img, { x: (595.28 - img.width * sc) / 2, y: 790 - img.height * sc, width: img.width * sc, height: img.height * sc }); }
+            } catch (x) { skipped++; }
+          }
+          out = await pd.save();
+        }
+        await save(fn, new Blob([out], { type: 'application/pdf' }), 'application/pdf');
+        close(); toast(skipped ? `Rekap dibuat. ${skipped} lampiran tidak dapat dibaca dan dilewati.` : 'Rekap surat dibuat', skipped ? 1 : 0);
+      } catch (x) { $('#rke', b).textContent = 'Gagal membuat rekap: ' + (x.message || x); bt.disabled = false; bt.textContent = 'Unduh rekap PDF'; }
+    };
+  });
 }
 function templates() {
   const mem = JSON.parse(localStorage.getItem('sim-surat') || '{}');
@@ -1779,11 +1848,14 @@ function templates() {
    <label class="f">Paragraf penutup<textarea name="penutup" rows="3"></textarea></label>
    <h3 style="margin:4px 0 0">Penandatangan</h3>
    <div class="fg">${sg('a', 'Kiri')}${sg('b', 'Kanan')}${sg('c', 'Mengetahui (bawah tengah)')}${['a', 'b', 'c'].map(k => `<datalist id="sgl${k}">${offs.map(m => `<option value="${esc(m.name)}">${esc([m.nia ? 'NRA ' + m.nia : '', schName(m.schoolId)].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>`).join('')}</div>
+   <div class="fg"><label class="f">Cap / stempel (PNG transparan, opsional)<span class="row" style="flex-wrap:nowrap;gap:8px"><span id="capv">${mem.cap ? `<img src="${esc(mem.cap.src)}" alt="" style="height:44px">` : ''}</span><input type="file" name="capf" accept="image/png,image/jpeg"></span><span class="small mute" style="font-weight:400">Cap tersimpan di perangkat ini untuk surat berikutnya.</span></label><label class="f">Letak cap<select name="capAt">${[['c', 'Mengetahui (bawah tengah)'], ['b', 'Kanan'], ['a', 'Kiri'], ['', 'Tanpa cap']].map(([k, l]) => `<option value="${k}" ${(mem.capAt ?? 'c') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
    <details><summary class="small" style="cursor:pointer;font-weight:600">Kop surat</summary><div class="fg" style="margin-top:8px"><label class="f">Baris 1<input type="text" name="k1" value="${esc(kop.l1)}"></label><label class="f">Baris 2<input type="text" name="k2" value="${esc(kop.l2)}"></label><label class="f">Alamat<input type="text" name="ka" value="${esc(kop.addr)}"></label><label class="f">Email<input type="text" name="ke" value="${esc(kop.email)}"></label><label class="f">Website<input type="text" name="kw" value="${esc(kop.web)}"></label></div></details>
    <label class="chk"><input type="checkbox" name="rec" checked> Catat juga di daftar surat keluar</label>
    <p id="terr" class="small" style="color:var(--red);margin:0"></p>
    <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" id="pv">Pratinjau PDF</button><button class="btn">Unduh PDF</button></div></form>`, (b, close) => {
     const f = $('#tf', b), q = n => $(`[name=${n}]`, f);
+    let cap = mem.cap || null;
+    q('capf').onchange = async e => { const fl = e.target.files[0]; if (!fl) return; try { cap = await sigImg(fl); $('#capv', b).innerHTML = `<img src="${esc(cap.src)}" alt="" style="height:44px">`; } catch (x) { toast('Gambar cap tidak dapat dibaca', 1); } };
     const applyTpl = () => { const t = TEMPLATES[q('t').value]; q('perihal').value = t.perihal; q('kepada').value = t.kepada; q('pembuka').value = t.pembuka; q('penutup').value = t.penutup; q('nomor').value = nextLetterNo(t.kategori); };
     q('t').onchange = applyTpl; applyTpl();
     q('tglKeg').onchange = () => { const d = pdate(q('tglKeg').value); if (d) q('hari').value = HARI[d.getDay()]; };
@@ -1795,17 +1867,17 @@ function templates() {
       const fd = new FormData(f), g = n => String(fd.get(n) || '').trim();
       const sub = s => s.replace(/\{(\w+)\}/g, (_, k) => ({ kegiatan: g('kegiatan') || '…', sapaan: g('sapaan') || 'Bapak/Ibu/Saudara/i', tahun: String(new Date().getFullYear()) })[k] ?? '');
       const ttd = {}; ['a', 'b', 'c'].forEach(k => ttd[k] = { jabatan: g(k + 'j'), nama: g(k + 'n'), nra: k !== 'c' ? g(k + 'r') : (g('cr') ? (/^nip/i.test(g('cr')) ? g('cr') : 'NIP. ' + g('cr')) : ''), img: imgs[k] });
-      return { t: g('t'), nomor: g('nomor'), tanggal: g('tanggal'), lampiran: g('lampiran'), perihal: g('perihal'), kepada: g('kepada'), di: g('di'), salam1: SALAM1, salam2: SALAM2, pembuka: sub(g('pembuka')), penutup: sub(g('penutup')), hari: g('hari'), tglKeg: g('tglKeg'), waktu: g('waktu'), tempat: g('tempat'), ttd, kop: { l1: g('k1'), l2: g('k2'), addr: g('ka'), email: g('ke'), web: g('kw') } };
+      return { t: g('t'), nomor: g('nomor'), tanggal: g('tanggal'), lampiran: g('lampiran'), perihal: g('perihal'), kepada: g('kepada'), di: g('di'), salam1: SALAM1, salam2: SALAM2, cap: g('capAt') ? cap : null, capAt: g('capAt'), pembuka: sub(g('pembuka')), penutup: sub(g('penutup')), hari: g('hari'), tglKeg: g('tglKeg'), waktu: g('waktu'), tempat: g('tempat'), ttd, kop: { l1: g('k1'), l2: g('k2'), addr: g('ka'), email: g('ke'), web: g('kw') } };
     };
     const g0 = n => String(new FormData(f).get(n) || '').trim();
-    const remember = v => localStorage.setItem('sim-surat', JSON.stringify({ kop: v.kop, ttd: Object.fromEntries(Object.entries(v.ttd).map(([k, s]) => [k, { jabatan: s.jabatan, nama: s.nama, nra: k === 'c' ? g0('cr') : s.nra }])) }));
+    const remember = v => localStorage.setItem('sim-surat', JSON.stringify({ kop: v.kop, cap, capAt: v.capAt, ttd: Object.fromEntries(Object.entries(v.ttd).map(([k, s]) => [k, { jabatan: s.jabatan, nama: s.nama, nra: k === 'c' ? g0('cr') : s.nra }])) }));
     $('#pv', b).onclick = async () => { const v = vals(); const doc = await letterPdf(v); if (!doc) return; const u = doc.output('bloburl'); const w = window.open(u, '_blank'); if (!w) save(`surat_${today()}.pdf`, doc.output('blob'), 'application/pdf'); };
     f.onsubmit = async e => {
       e.preventDefault(); const v = vals(); if (!v.ttd.a.nama && !v.ttd.b.nama && !v.ttd.c.nama) { $('#terr', b).textContent = 'Isi minimal satu nama penandatangan.'; return; }
       const doc = await letterPdf(v); if (!doc) return; remember(v);
       const fn = `${v.nomor.split('/')[0] || 'surat'}_${v.perihal.replace(/[^\w]+/g, '_').slice(0, 40)}.pdf`;
-      await save(fn, doc.output('blob'), 'application/pdf');
-      if (new FormData(f).get('rec')) { const id = uid(); St.set('letters', id, { type: 'keluar', category: TEMPLATES[v.t]?.kategori || 'Lainnya', date: v.tanggal, no: v.nomor, subject: v.perihal, party: v.kepada.replace(/\n/g, ' '), access: 'kab', notes: (v.perihal + ' — ' + (v.tempat || '')).slice(0, 500), by: U.id }); audit('create', 'letters', id, v.perihal); }
+      const blob = doc.output('blob'); await save(fn, blob, 'application/pdf');
+      if (new FormData(f).get('rec')) { const id = uid(); const file = SB || St.assets ? await uploadFile(new File([blob], fn, { type: 'application/pdf' })) : null; St.set('letters', id, { file, type: 'keluar', category: TEMPLATES[v.t]?.kategori || 'Lainnya', date: v.tanggal, no: v.nomor, subject: v.perihal, party: v.kepada.replace(/\n/g, ' '), access: 'kab', notes: (v.perihal + ' — ' + (v.tempat || '')).slice(0, 500), by: U.id }); audit('create', 'letters', id, v.perihal); }
       close(); toast('Surat PDF dibuat');
     };
   });
