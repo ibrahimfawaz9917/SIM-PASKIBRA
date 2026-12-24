@@ -209,7 +209,7 @@ async function hash(pw, salt) { const b = await crypto.subtle.digest('SHA-256', 
 function jabRole(mid) {
   const per = all('periods').find(x => x.active); if (!per || !mid) return '';
   const names = all('appointments').filter(a => a.memberId === mid && a.periodId === per.id && (!a.end || a.end >= today())).map(a => norm(get('positions', a.positionId)?.name || ''));
-  return names.some(n => n === 'sekretaris' || n === 'wakilsekretaris') ? 'sekretaris' : names.some(n => n === 'bendahara' || n === 'wakilbendahara') ? 'bendahara' : '';
+  return names.some(n => /^(wakil)?sekretaris\d*$/.test(n)) ? 'sekretaris' : names.some(n => /^(wakil)?bendahara\d*$/.test(n)) ? 'bendahara' : '';
 }
 function withJab(u) {
   if (!u) return u; const base = u.baseRole || u.role;
@@ -988,6 +988,27 @@ function importDialog() {
 }
 
 /* ----- Kepengurusan ----- */
+const JABATAN_STD = [['Koordinator Umum', 'Pimpinan', 1], ['Wakil Koordinator Umum', 'Pimpinan', 2], ['Sekretaris 1', 'Kesekretariatan', 3], ['Sekretaris 2', 'Kesekretariatan', 4], ['Bendahara 1', 'Keuangan', 5], ['Bendahara 2', 'Keuangan', 6], ['Koordinator Binlat', 'Bidang Pembinaan & Pelatihan', 7], ['Koordinator Humas', 'Bidang Humas', 8], ['Koordinator Personalia', 'Bidang Personalia', 9], ['Koordinator Peralatan', 'Bidang Peralatan', 10], ['Koordinator Konsumsi', 'Bidang Konsumsi', 11], ['Koordinator Pubdok', 'Bidang Publikasi & Dokumentasi', 12]];
+/* Bagan struktur kepengurusan (pohon bertingkat) */
+const tierOf = p => +p.tier || (p.field === 'Pimpinan' ? (p.order <= 1 ? 1 : 2) : ['Kesekretariatan', 'Keuangan'].includes(p.field) ? 3 : 4);
+function orgChart(poss, appts) {
+  const holders = p => appts.filter(a => a.positionId === p.id && !a.end).map(a => ({ a, m: get('members', a.memberId) }));
+  const person = ({ a, m }) => `<div class="onp">${ava(m)}<div><b>${esc(m?.name || '-')}</b>${m?.nia ? `<span class="small mute">NRA ${esc(m.nia)}</span>` : ''}${a.regionId ? `<span class="small mute">${esc(regName(a.regionId))}</span>` : ''}</div></div>`;
+  const node = (p, cls = '') => { const h = holders(p); return `<div class="on ${cls}"><div class="onh">${esc(p.name)}</div>${h.length ? h.map(person).join('') : '<div class="small mute" style="padding:6px 2px">Belum diisi</div>'}</div>`; };
+  const group = (title, ps) => `<div class="on grp"><div class="onh">${esc(title)}</div>${ps.map(p => { const h = holders(p); return `<div class="ons"><span class="small" style="font-weight:700">${esc(p.name)}</span>${h.length ? h.map(person).join('') : '<div class="small mute">Belum diisi</div>'}</div>`; }).join('')}</div>`;
+  const kab = poss.filter(p => p.level !== 'kec');
+  const t1 = kab.filter(p => tierOf(p) === 1), t2 = kab.filter(p => tierOf(p) === 2), t3 = kab.filter(p => tierOf(p) === 3), t4 = kab.filter(p => tierOf(p) === 4);
+  if (!kab.length) return '<div class="card empty">Belum ada jabatan. Tambahkan di tab Jabatan &amp; bidang.</div>';
+  const f3 = [...new Set(t3.map(p => p.field || 'Lainnya'))];
+  const g3 = f3.map(f => `<li>${group(f, t3.filter(p => (p.field || 'Lainnya') === f))}</li>`);
+  const half = Math.ceil(g3.length / 2);
+  const kids3 = g3.length ? `<ul>${g3.slice(0, half).join('')}${t4.length ? '<li class="trunk"><span></span></li>' : ''}${g3.slice(half).join('')}</ul>` : '';
+  const bid = t4.length ? `<ul class="bid${g3.length ? '' : ' solo'}"><li><div class="on lbl"><div class="onh">Koordinator Bidang</div></div><ul>${t4.map(p => `<li>${node(p)}</li>`).join('')}</ul></li></ul>` : '';
+  const lvl2 = t2.length ? `<ul><li>${t2.map(p => node(p)).join('')}${kids3}${bid}</li></ul>` : kids3 + bid;
+  const tree = `<ul><li>${(t1.length ? t1 : [t2[0] || kab[0]]).map(p => node(p, 'otop')).join('')}${lvl2}</li></ul>`;
+  const kec = poss.filter(p => p.level === 'kec').map(p => { const h = holders(p); return h.length ? `<div class="card" style="margin-top:12px"><h3>${esc(p.name)}</h3><div class="ocg" style="margin-top:8px">${h.map(x => `<div class="ocp">${person(x)}</div>`).join('')}</div></div>` : ''; }).join('');
+  return `<div class="card" style="padding:14px"><div class="row" style="justify-content:space-between"><h2>Bagan Struktur Kepengurusan</h2><button class="btn ghost sm" id="orgprint">Cetak / simpan PDF</button></div><div class="orgw"><div class="org">${tree}</div></div></div>${kec}`;
+}
 VIEWS.kepengurusan = el => {
   const periods = all('periods').sort((a, b) => String(b.start).localeCompare(String(a.start)));
   const pid = tab.period && get('periods', tab.period) ? tab.period : (periods.find(p => p.active) || periods[0])?.id;
@@ -1000,10 +1021,11 @@ VIEWS.kepengurusan = el => {
   <div class="row"><select id="psel" aria-label="Periode" style="width:auto">${periods.map(p => `<option value="${esc(p.id)}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)}${p.active ? ' (aktif)' : ''}</option>`).join('')}</select>
   ${can.org() ? `<button class="btn ghost" id="np">Periode baru</button><button class="btn gold" id="na" ${per ? '' : 'disabled'}>${ic('plus')} Tetapkan jabatan</button>` : ''}</div></div>
   <div class="tabs">${[['struktur', 'Bagan struktur'], ['daftar', 'Daftar & riwayat'], ['jabatan', 'Jabatan & bidang']].map(([k, l]) => `<button data-t="${k}" class="${t === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-  ${t === 'struktur' ? `<div class="oc">${bidang.map(bd => { const ps = poss.filter(p => (p.field || 'Lainnya') === bd); const items = ps.flatMap(p => appts.filter(a => a.positionId === p.id && !a.end).map(a => [p, a])); if (!items.length) return ''; return `<section><h3 style="margin-bottom:8px">${esc(bd)}</h3><div class="ocg">${items.map(([p, a]) => { const m = get('members', a.memberId); return `<div class="ocp ${p.order <= 2 ? 'top1' : ''}">${ava(m)}<div><b>${esc(m?.name || '-')}</b><br><span class="small mute">${esc(p.name)}${a.regionId ? ' · ' + esc(regName(a.regionId)) : ''}</span></div></div>`; }).join('')}</div></section>`; }).join('') || '<div class="card empty">Belum ada pengurus pada periode ini</div>'}</div>`
+  ${t === 'struktur' ? orgChart(poss, appts)
     : t === 'daftar' ? `<div class="card" style="padding:6px 8px"><div class="scroll"><table class="stack"><thead><tr><th>Nama</th><th>Jabatan</th><th>Bidang</th><th>Mulai</th><th>Selesai</th><th>SK</th><th></th></tr></thead><tbody>${appts.sort((a, b) => (get('positions', a.positionId)?.order || 99) - (get('positions', b.positionId)?.order || 99)).map(a => { const p = get('positions', a.positionId); return `<tr><td><b>${esc(get('members', a.memberId)?.name || '-')}</b></td><td>${esc(p?.name || '-')}</td><td>${esc(p?.field || '-')}</td><td>${fdate(a.start)}</td><td>${a.end ? fdate(a.end) : pill('Menjabat', 'p-ok')}</td><td>${fileLink(a.sk)}</td><td>${can.org() ? `<button class="btn ghost sm" data-ea="${esc(a.id)}">Ubah</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="7"><div class="empty">Belum ada data</div></td></tr>'}</tbody></table></div></div>`
     : `<div class="card"><div class="row" style="justify-content:space-between"><h2>Daftar jabatan</h2>${can.org() ? '<button class="btn sm" id="npos">Tambah jabatan</button>' : ''}</div><table class="stack" style="margin-top:8px"><thead><tr><th class="num">Urutan</th><th>Jabatan</th><th>Bidang</th><th>Tingkat</th><th></th></tr></thead><tbody>${poss.map(p => `<tr><td class="num">${esc(p.order)}</td><td>${esc(p.name)}</td><td>${esc(p.field)}</td><td>${esc(p.level === 'kec' ? 'Kecamatan' : 'Kabupaten')}</td><td>${can.org() ? `<button class="btn ghost sm" data-ep="${esc(p.id)}">Ubah</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`}`;
   $$('[data-t]', el).forEach(b => b.onclick = () => { tab.org = b.dataset.t; render(); });
+  $('#orgprint') && ($('#orgprint').onclick = () => { const w = window.open('', '_blank'); if (!w) return toast('Jendela cetak diblokir peramban', 1); w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Bagan Struktur Kepengurusan</title>${[...document.querySelectorAll('style')].map(x => x.outerHTML).join('')}<style>body{background:#fff;padding:16px}@page{size:A4 landscape;margin:10mm}.orgw{overflow:visible}</style></head><body><h2 style="text-align:center;margin:0 0 4px">BAGAN STRUKTUR KEPENGURUSAN</h2><p style="text-align:center;margin:0 0 14px">PASKIBRA Kabupaten Kuningan${per ? ' · ' + esc(per.name) : ''}</p>${$('.orgw', el).outerHTML}</body></html>`); w.document.close(); setTimeout(() => w.print(), 600); });
   $('#psel') && ($('#psel').onchange = e => { tab.period = e.target.value; render(); });
   $('#np') && ($('#np').onclick = () => modal('Periode kepengurusan baru', `<form class="grid"><label class="f">Nama periode<input type="text" name="name" required placeholder="mis. Periode 2027–2029"></label><div class="fg"><label class="f">Mulai<input type="date" name="start" required></label><label class="f">Selesai<input type="date" name="end" required></label></div><label class="chk"><input type="checkbox" name="active" checked> Jadikan periode aktif</label><button class="btn">Simpan</button></form>`, (b, close) => { $('form', b).onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); const id = uid(); if (fd.get('active')) all('periods').filter(p => p.active).forEach(p => St.upd('periods', p.id, { active: false })); St.set('periods', id, { name: fd.get('name'), start: fd.get('start'), end: fd.get('end'), active: !!fd.get('active') }); audit('create', 'periods', id, fd.get('name')); tab.period = id; close(); }; }));
   const apptForm = (a = {}) => modal(a.id ? 'Ubah penugasan' : 'Tetapkan jabatan', `<form class="grid">
@@ -1173,7 +1195,7 @@ function memberDuesDialog(m) {
         { heading: 'Per jenis iuran', head: ['No', 'Iuran', 'Periode', 'Jatuh tempo', 'Nominal', 'Dibayar', 'Sisa', 'Status'], body: x.per.map((r, i) => [i + 1, r.d.name, r.d.period || '-', fdate(r.d.dueDate), rp(r.d.amount), rp(r.paid), rp(r.sisa), !r.sisa ? 'Lunas' : r.pending ? 'Menunggu' : 'Belum lunas']), foot: ['', 'Jumlah', '', '', rp(x.bill), rp(x.per.reduce((a, r) => a + r.paid, 0)), rp(x.sisa), ''], cols: { 0: { halign: 'center', cellWidth: 9 }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' } }, color: (i, v) => i === 7 ? (v === 'Lunas' ? PDF_OK : v === 'Menunggu' ? PDF_WARN : PDF_RED) : null },
         { heading: 'Riwayat pembayaran', head: ['No', 'Tanggal', 'No. kuitansi', 'Iuran', 'Metode', 'Status', 'Jumlah'], body: [...pays].reverse().map((p, i) => [i + 1, fdate(p.date), p.receiptNo || '-', [get('dues', p.dueId)?.name, get('dues', p.dueId)?.period].filter(Boolean).join(' ') || '-', p.method === 'transfer' ? 'Transfer' : 'Tunai', stTxt(p), rp(p.amount)]), foot: ['', '', '', 'Total diterima', '', '', rp(x.paid)], cols: { 0: { halign: 'center', cellWidth: 9 }, 6: { halign: 'right' } }, color: (i, v) => i === 5 ? (v === 'Diterima' ? PDF_OK : v === 'Menunggu' ? PDF_WARN : PDF_RED) : null }
       ],
-      signers: [['Mengetahui,', 'Ketua PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Bendahara', U?.role === 'bendahara' ? U.name : '']] });
+      signers: [['Mengetahui,', 'Koordinator Umum PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Bendahara', U?.role === 'bendahara' ? U.name : '']] });
   });
 }
 function payStatus(d, m) { const ps = all('payments').filter(p => p.dueId === d.id && p.memberId === m.id); const paid = ps.filter(p => p.status === 'diterima').reduce((s, p) => s + +p.amount, 0); return { ps, paid, lunas: paid >= +d.amount, pending: ps.some(p => p.status === 'menunggu') }; }
@@ -1407,7 +1429,7 @@ async function pdfReport(o) {
   }
   // Tanda tangan
   if (o.signers !== false) {
-    const sg = o.signers || [['Mengetahui,', 'Ketua PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Pembuat laporan', U?.name || '']];
+    const sg = o.signers || [['Mengetahui,', 'Koordinator Umum PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Pembuat laporan', U?.name || '']];
     if (y > H - 48) { doc.addPage(); y = 22; }
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(30);
     const cx = [M + 35, W - M - 35];
@@ -1486,7 +1508,7 @@ function pdfEvent(e) {
       cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 5: { halign: 'center' } },
       color: (i, v) => i === 5 ? ABS_COLOR[v] : null,
       note: st === 'selesai' ? 'Peserta yang tidak memiliki catatan saat kegiatan selesai dihitung "Tanpa Keterangan".' : '' }],
-    signers: [['Mengetahui,', 'Ketua PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Penanggung jawab kegiatan', U?.name || '']]
+    signers: [['Mengetahui,', 'Koordinator Umum PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Penanggung jawab kegiatan', U?.name || '']]
   });
 }
 
@@ -1563,7 +1585,7 @@ function pdfFinance(ms, from, to, withArr) {
     info: [['Cakupan', scopeLabel()], ['Periode', `${fdate(from)} s.d. ${fdate(to)}`], ['Personel tercakup', ms.length + ' orang']],
     summary: [['Pemasukan diterima', rp(sumP(ok))], ['Transaksi diterima', ok.length], ['Menunggu verifikasi', rp(sumP(wait)) + ' (' + wait.length + ')'], ['Ditolak', rej.length], ['Total tunggakan', rp(arr.reduce((s, x) => s + x[2], 0))]],
     sections,
-    signers: [['Mengetahui,', 'Ketua PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Bendahara', U?.role === 'bendahara' ? U.name : '']]
+    signers: [['Mengetahui,', 'Koordinator Umum PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Bendahara', U?.role === 'bendahara' ? U.name : '']]
   });
 }
 
@@ -1660,7 +1682,7 @@ function pdfKas(f, k) {
       { heading: 'Rekap pemasukan per kategori', head: ['Kategori', 'Jumlah'], body: k.catIn.map(([c, v]) => [c, rp(v)]), foot: ['Total pemasukan', rp(k.masuk)], cols: { 1: { halign: 'right' } } },
       { heading: 'Rekap pengeluaran per kategori', head: ['Kategori', 'Jumlah'], body: k.catOut.map(([c, v]) => [c, rp(v)]), foot: ['Total pengeluaran', rp(k.keluar)], cols: { 1: { halign: 'right' } } }
     ],
-    signers: [['Mengetahui,', 'Ketua PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Bendahara', U?.role === 'bendahara' ? U.name : '']]
+    signers: [['Mengetahui,', 'Koordinator Umum PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Bendahara', U?.role === 'bendahara' ? U.name : '']]
   });
 }
 
@@ -1808,7 +1830,7 @@ function rekapSurat() {
         }
         if (y > 262) { doc.addPage(); y = 25; }
         doc.setFont('times', 'normal'); doc.setFontSize(11); doc.text(`Kuningan, ${tglPanjang(today())}`, W - 60, y + 4, { align: 'center' }); doc.text('Sekretaris', W - 60, y + 10, { align: 'center' });
-        const sek = currentHolder('Sekretaris'); doc.setFont('times', 'bold'); doc.text(sek || '(………………………)', W - 60, y + 32, { align: 'center' });
+        const sek = currentHolder('Sekretaris 1') || currentHolder('Sekretaris'); doc.setFont('times', 'bold'); doc.text(sek || '(………………………)', W - 60, y + 32, { align: 'center' });
         let out = doc.output('arraybuffer'); const fn = `rekap_surat_${d1}_${d2}.pdf`; let skipped = 0;
         if (lamp && withFile.length) {
           bt.textContent = 'Menggabungkan lampiran…';
@@ -1833,8 +1855,8 @@ function rekapSurat() {
 function templates() {
   const mem = JSON.parse(localStorage.getItem('sim-surat') || '{}');
   const offs = all('members').filter(official).sort(sortName);
-  const ketua = currentHolder('Ketua');
-  const S = { a: { jabatan: 'Koordinator Umum', nama: '', nra: '' }, b: { jabatan: 'Ketua Pelaksana', nama: ketua, nra: '' }, c: { jabatan: 'Pembina\nPASKIBRA Kabupaten Kuningan', nama: '', nra: '' }, ...(mem.ttd || {}) };
+  const ketua = currentHolder('Koordinator Umum') || currentHolder('Ketua');
+  const S = { a: { jabatan: 'Koordinator Umum', nama: ketua, nra: '' }, b: { jabatan: 'Ketua Pelaksana', nama: '', nra: '' }, c: { jabatan: 'Pembina\nPASKIBRA Kabupaten Kuningan', nama: '', nra: '' }, ...(mem.ttd || {}) };
   const kop = { ...KOP, ...(mem.kop || {}) };
   const imgs = {};
   const sg = (k, t) => `<fieldset class="card" style="padding:10px;margin:0"><legend class="small" style="font-weight:700">${t}</legend><div class="grid" style="gap:8px"><label class="f">Jabatan<textarea name="${k}j" rows="2">${esc(S[k].jabatan)}</textarea></label><label class="f">Nama<input type="text" name="${k}n" list="sgl${k}" value="${esc(S[k].nama)}" placeholder="Ketik nama personel untuk memilih"></label>${k !== 'c' ? `<label class="f">NRA<input type="text" name="${k}r" value="${esc(S[k].nra)}" placeholder="NRA.001.26.001"></label>` : `<label class="f">NIP (opsional)<input type="text" name="cr" value="${esc(S.c.nra || '')}" placeholder="mis. 19850101 201001 1 001" inputmode="numeric"></label>`}<label class="f">Tanda tangan (PNG/JPG, opsional)<input type="file" name="${k}i" accept="image/png,image/jpeg"></label></div></fieldset>`;
@@ -2026,8 +2048,8 @@ async function seed(prog) {
   all('members').filter(x => x.nia).forEach(x => { const k = x.nia.slice(0, x.nia.lastIndexOf('.') + 1); seq[k] = Math.max(seq[k] || 0, +x.nia.slice(k.length) || 0); });
   const sno = {}; all('schools').forEach(x => sno[x.id] = +x.no || 0); let nx = nextSchoolNo(); [...schs].sort(sortSchool).forEach(x => { if (!sno[x.id]) sno[x.id] = nx++; x.no = sno[x.id]; });
   mem.filter(official).forEach(m => { const pre = `${pad(sno[m.schoolId] || 0, 3)}.${String(m.gen).slice(-2)}.`; seq[pre] = (seq[pre] || 0) + 1; m.nia = pre + pad(seq[pre], 3); if (rnd() < .8) m.card = { token: uid(16), issued: today(), expires: `${Y + 3}-${today().slice(5)}`, status: 'aktif' }; });
-  const POS = [['Ketua', 'Pimpinan', 1], ['Wakil Ketua', 'Pimpinan', 2], ['Sekretaris', 'Kesekretariatan', 3], ['Wakil Sekretaris', 'Kesekretariatan', 4], ['Bendahara', 'Keuangan', 5], ['Wakil Bendahara', 'Keuangan', 6], ['Koordinator Bidang Pelatihan', 'Bidang Pelatihan', 7], ['Anggota Bidang Pelatihan', 'Bidang Pelatihan', 8], ['Koordinator Bidang Humas', 'Bidang Humas & Publikasi', 9], ['Koordinator Bidang Organisasi', 'Bidang Organisasi', 10], ['Ketua Korwil Kecamatan', 'Koordinator Wilayah', 11]];
-  const pos = POS.map(([n, f, o]) => ({ id: 'p' + norm(n), name: n, field: f, order: o, level: o === 11 ? 'kec' : 'kab' }));
+  const POS = JABATAN_STD;
+  const pos = POS.map(([n, f, o]) => ({ id: 'p' + norm(n), name: n, field: f, order: o, level: 'kab' }));
   const per = { id: 'per' + Y, name: `Periode ${Y - 1}–${Y + 2}`, start: `${Y - 1}-01-15`, end: `${Y + 2}-01-14`, active: true };
   const per0 = { id: 'per' + (Y - 3), name: `Periode ${Y - 4}–${Y - 1}`, start: `${Y - 4}-01-15`, end: `${Y - 1}-01-14`, active: false };
   const senior = mem.filter(m => ['alumni', 'pelatih', 'pembina'].includes(m.category) && official(m));
