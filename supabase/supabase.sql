@@ -306,6 +306,7 @@ declare
   v_cat text := coalesce(nullif(p->>'category', ''), 'anggota');
   v_name text := left(trim(coalesce(p->>'name', '')), 120);
   v_email text;
+  v_extra jsonb;
 begin
   if v_uid is null then raise exception 'Sesi pendaftaran tidak valid'; end if;
   if coalesce(setting('selfReg')::text, 'true') = 'false' then raise exception 'Pendaftaran mandiri sedang ditutup oleh admin'; end if;
@@ -318,6 +319,9 @@ begin
   if not exists (select 1 from docs where col = 'regions' and id = v_reg) then raise exception 'Kecamatan tidak valid'; end if;
   if v_sch is not null and not exists (select 1 from docs where col = 'schools' and id = v_sch) then raise exception 'Sekolah/unit tidak valid'; end if;
   if v_cat not in ('anggota', 'alumni', 'pelatih', 'pembina') then v_cat := 'anggota'; end if;
+  select coalesce(jsonb_agg(distinct x), '[]'::jsonb) into v_extra from jsonb_array_elements_text(case when jsonb_typeof(p->'extraCats') = 'array' then p->'extraCats' else '[]'::jsonb end) x where x in ('anggota', 'alumni', 'pelatih', 'pembina');
+  if jsonb_array_length(v_extra) = 0 then raise exception 'Peran tambahan wajib dipilih minimal satu'; end if;
+  if coalesce(p->>'photo', '') !~ '^data:image/(jpeg|png|webp);base64,' or length(p->>'photo') > 400000 then raise exception 'Foto wajib diunggah (JPG/PNG, foto formal dan rapi)'; end if;
 
   insert into docs (col, id, data) values ('members', v_mid, jsonb_build_object(
     'name', v_name,
@@ -329,6 +333,7 @@ begin
     'address', left(coalesce(p->>'address', ''), 300),
     'gen', case when coalesce(p->>'gen', '') ~ '^\d{4}$' then to_jsonb((p->>'gen')::int) else to_jsonb(''::text) end,
     'regionId', v_reg, 'schoolId', coalesce(v_sch, ''), 'category', v_cat,
+    'extraCats', v_extra, 'photo', p->>'photo',
     'status', case when v_cat = 'alumni' then 'alumni' else 'aktif' end,
     'joinDate', to_char(now() at time zone 'Asia/Jakarta', 'YYYY-MM-DD'),
     'vstatus', 'menunggu', 'selfReg', true, 'createdBy', v_uid, 'createdAt', to_jsonb(now())));

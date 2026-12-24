@@ -579,6 +579,8 @@ async function registerDialog() {
    <label class="f">Tempat lahir<input type="text" name="pob" maxlength="80"></label><label class="f">Tanggal lahir<input type="date" name="dob"></label>
    <label class="f">Nomor HP<input type="tel" name="phone" required maxlength="30" placeholder="08…"></label><label class="f">Angkatan (tahun)<input type="number" name="gen" min="1970" max="${y + 1}" value="${y}" required></label></div>
    <label class="f">Alamat<input type="text" name="address" maxlength="300"></label>
+   <div class="f" style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">Peran tambahan (pilih minimal satu)<div class="row">${Object.entries(KAT).map(([k, v]) => `<label class="chk" style="font-weight:400"><input type="checkbox" name="extra" value="${k}">${v}</label>`).join('')}</div></div>
+   <div class="row" style="align-items:flex-start;flex-wrap:nowrap;gap:12px"><span id="rgava"><span class="ava lg">?</span></span><label class="f" style="flex:1">Foto formal (JPG/PNG)<input type="file" name="photo" accept="image/jpeg,image/png" required><span class="small mute" style="font-weight:400">Foto formal & rapi: tampak depan, wajah jelas, latar polos (merah/biru/putih), berpakaian rapi (seragam sekolah/PDH/kemeja berkerah), tanpa kacamata hitam, topi, atau filter. Format JPG/PNG.</span></label></div>
    <div class="fg"><label class="f">Kecamatan<select name="regionId" id="rgr" required><option value="">Pilih kecamatan…</option>${opt.regions.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select></label>
    <label class="f">Sekolah/unit<select name="schoolId" id="rgs"><option value="">Pilih kecamatan dulu</option></select></label></div>
    <h3 style="margin:6px 0 0">Akun untuk masuk</h3>
@@ -591,12 +593,17 @@ async function registerDialog() {
    <button class="btn">Kirim pendaftaran</button></form>`, (b, close) => {
     const rs = $('#rgr', b), ss = $('#rgs', b);
     rs.onchange = () => { const l = opt.schools.filter(x => x.regionId === rs.value); ss.innerHTML = `<option value="">${rs.value ? (l.length ? 'Pilih sekolah/unit…' : 'Belum ada sekolah di kecamatan ini') : 'Pilih kecamatan dulu'}</option>` + l.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join(''); };
+    let rgPhoto = '';
+    $('[name=photo]', b).onchange = async ev => { const fl = ev.target.files[0]; rgPhoto = ''; if (!fl) return; try { rgPhoto = await resizeImg(fl, 300, .8); $('#rgava', b).innerHTML = `<img class="ava lg" src="${esc(rgPhoto)}" alt="">`; } catch (e) { toast('Foto tidak dapat dibaca', 1); } };
     const un = $('[name=username]', b); un.oninput = () => { un.value = un.value.toLowerCase().replace(/\s+/g, '.'); };
     $('#regf', b).onsubmit = async e => {
       e.preventDefault(); const fd = new FormData(e.target), err = $('#rgerr', b), bt = $('#regf button.btn', b);
       if (fd.get('pw') !== fd.get('pw2')) { err.textContent = 'Ulangan kata sandi tidak sama.'; return; }
       const p = Object.fromEntries(['name', 'gender', 'category', 'pob', 'dob', 'phone', 'gen', 'address', 'regionId', 'schoolId', 'username', 'email'].map(k => [k, String(fd.get(k) || '').trim()])); p.email = p.email.toLowerCase();
       p.username = p.username.toLowerCase();
+      p.extraCats = fd.getAll('extra'); p.photo = rgPhoto;
+      if (!p.extraCats.length) { err.textContent = 'Peran tambahan wajib dipilih minimal satu.'; return; }
+      if (!p.photo) { err.textContent = 'Foto wajib diunggah (foto formal & rapi).'; return; }
       if (!/^[a-z0-9._-]{3,30}$/.test(p.username)) { err.textContent = 'Nama pengguna tidak valid.'; return; }
       bt.disabled = true; err.textContent = ''; bt.textContent = 'Mengirim…';
       try {
@@ -614,7 +621,7 @@ async function registerDialog() {
         } else {
           if (all('users').some(u => u.username === p.username)) throw new Error('Nama pengguna sudah dipakai. Pilih nama pengguna lain.');
           const mid = uid(), id = uid(), salt = uid(8);
-          St.set('members', mid, { name: p.name, gender: p.gender, pob: p.pob, dob: p.dob, phone: p.phone, address: p.address, email: '', gen: +p.gen || '', regionId: p.regionId, schoolId: p.schoolId, category: p.category, status: p.category === 'alumni' ? 'alumni' : 'aktif', joinDate: today(), vstatus: 'menunggu', selfReg: true, createdAt: nowIso() });
+          St.set('members', mid, { name: p.name, gender: p.gender, pob: p.pob, dob: p.dob, phone: p.phone, address: p.address, email: '', gen: +p.gen || '', regionId: p.regionId, schoolId: p.schoolId, category: p.category, extraCats: p.extraCats, photo: p.photo, status: p.category === 'alumni' ? 'alumni' : 'aktif', joinDate: today(), vstatus: 'menunggu', selfReg: true, createdAt: nowIso() });
           St.set('users', id, { username: p.username, name: p.name, role: 'personel', memberId: mid, active: false, pending: true, selfReg: true, salt, pass: await hash(fd.get('pw'), salt), createdAt: nowIso() });
         }
         close();
@@ -789,7 +796,7 @@ VIEWS.detail = el => {
   const pays = all('payments').filter(p => p.memberId === m.id);
   const acc = all('users').find(u => u.memberId === m.id);
   const t = tab.detail || 'profil';
-  el.innerHTML = `<div class="ph"><div class="row" style="gap:16px">${ava(m, 'lg')}<div><h1>${esc(m.name)}</h1><p class="mute">${esc(m.nia || 'NRA belum diterbitkan')} · ${esc(KAT[m.category])}</p><div class="row" style="margin-top:6px">${vpill(m.vstatus)} ${pill(STATUS[m.status] || '-', 'p-nav')} ${(m.extraCats || []).map(c => pill(KAT[c], 'p-gold')).join(' ')}</div></div></div>
+  el.innerHTML = `<div class="ph"><div class="row" style="gap:16px">${ava(m, 'lg')}<div><h1>${esc(m.name)}</h1><p class="mute">${esc(m.nia || 'NRA belum diterbitkan')} · ${esc(KAT[m.category])}</p><div class="row" style="margin-top:6px">${vpill(m.vstatus)} ${pill(STATUS[m.status] || '-', 'p-nav')} ${(m.extraCats || []).filter(c => c !== m.category).map(c => pill(KAT[c], 'p-gold')).join(' ')}</div></div></div>
   <div class="row">${can.editMember(m) ? `<button class="btn ghost" id="ed">Ubah data</button>` : ''}
   ${can.editMember(m) && ['draft', 'perbaikan'].includes(m.vstatus) ? `<button class="btn" id="sub">Ajukan verifikasi</button>` : ''}
   ${can.verify(m) && m.vstatus === 'menunggu' ? `<button class="btn gold" id="ap">Setujui</button><button class="btn red" id="rj">Perlu perbaikan</button>` : ''}
@@ -855,8 +862,8 @@ VIEWS.form = el => {
      <label class="f">Nama lengkap <span class="req">*</span><input type="text" name="name" value="${esc(d.name || '')}" required></label>
      <label class="f">Jenis kelamin <span class="req">*</span><select name="gender">${o('L', 'Laki-laki', d.gender)}${o('P', 'Perempuan', d.gender)}</select></label>
      <label class="f">Kategori utama <span class="req">*</span><select name="category">${Object.entries(KAT).map(([k, v]) => o(k, v, d.category)).join('')}</select></label>
-     <div class="f" style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">Peran tambahan<div class="row">${Object.entries(KAT).map(([k, v]) => `<label class="chk" style="font-weight:400"><input type="checkbox" name="extra" value="${k}" ${(d.extraCats || []).includes(k) ? 'checked' : ''}>${v}</label>`).join('')}</div></div>
-     <div class="row">${ava(d, 'lg')}<label class="f">Foto (JPG/PNG)<input type="file" name="photo" accept="image/*"></label></div>
+     <div class="f" style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">Peran tambahan <span class="req">*</span><div class="row">${Object.entries(KAT).map(([k, v]) => `<label class="chk" style="font-weight:400"><input type="checkbox" name="extra" value="${k}" ${(d.extraCats || []).includes(k) ? 'checked' : ''}>${v}</label>`).join('')}</div><span class="small mute" style="font-weight:400">Pilih minimal satu.</span></div>
+     <div class="row" style="grid-column:1/-1;align-items:flex-start;flex-wrap:nowrap;gap:14px"><span id="fava">${ava(d, 'lg')}</span><label class="f" style="flex:1">Foto (JPG/PNG) <span class="req">*</span><input type="file" name="photo" accept="image/jpeg,image/png"><span class="small mute" style="font-weight:400">Foto formal & rapi: tampak depan, wajah jelas, latar polos (merah/biru/putih), berpakaian rapi (seragam sekolah/PDH/kemeja berkerah), tanpa kacamata hitam, topi, atau filter. Format JPG/PNG.</span></label></div>
     </div>
     <div class="fg" ${step !== 1 ? 'hidden' : ''}>
      <label class="f">Tempat lahir<input type="text" name="pob" value="${esc(d.pob || '')}"></label>
@@ -885,9 +892,10 @@ VIEWS.form = el => {
     <div class="row" style="justify-content:space-between;margin-top:8px"><button type="button" class="btn ghost" id="prev" ${step ? '' : 'disabled'}>Sebelumnya</button>
     <span class="row">${step < 3 ? `<button type="button" class="btn" id="next">Berikutnya</button>` : `<button type="button" class="btn ghost" id="draft">Simpan draft</button><button type="submit" class="btn gold">${verifyDirect() ? 'Simpan & setujui' : 'Simpan & ajukan verifikasi'}</button>`}</span></div></form>`;
     const f = $('#mf');
-    const collect = async () => { const fd = new FormData(f); for (const k of ['name', 'gender', 'category', 'pob', 'dob', 'address', 'phone', 'email', 'emergName', 'emergPhone', 'regionId', 'schoolId', 'joinDate', 'status', 'consentBy']) if (fd.has(k)) d[k] = String(fd.get(k)).trim(); d.gen = +fd.get('gen') || d.gen; d.extraCats = fd.getAll('extra').filter(x => x !== d.category); d.consent = fd.get('consent') === 'on'; const ph = fd.get('photo'); if (ph && ph.size) { try { d.photo = await resizeImg(ph, 300, .8); } catch (e) { toast('Foto tidak dapat dibaca', 1); } } };
-    const validate = () => { const e = []; if (step >= 0 && !d.name) e.push('Nama wajib diisi'); if (step >= 1 && !d.dob) e.push('Tanggal lahir wajib diisi'); if (step >= 2 && !d.regionId) e.push('Kecamatan wajib dipilih'); if (step >= 2 && !d.gen) e.push('Angkatan wajib diisi'); if (d.phone && !/^[0-9+\-\s]{8,16}$/.test(d.phone)) e.push('Format No HP tidak valid'); return e; };
+    const collect = async () => { const fd = new FormData(f); for (const k of ['name', 'gender', 'category', 'pob', 'dob', 'address', 'phone', 'email', 'emergName', 'emergPhone', 'regionId', 'schoolId', 'joinDate', 'status', 'consentBy']) if (fd.has(k)) d[k] = String(fd.get(k)).trim(); d.gen = +fd.get('gen') || d.gen; d.extraCats = fd.getAll('extra'); d.consent = fd.get('consent') === 'on'; const ph = fd.get('photo'); if (ph && ph.size) { try { d.photo = await resizeImg(ph, 300, .8); } catch (e) { toast('Foto tidak dapat dibaca', 1); } } };
+    const validate = () => { const e = []; if (step >= 0 && !d.name) e.push('Nama wajib diisi'); if (!(d.extraCats || []).length) e.push('Peran tambahan wajib dipilih minimal satu'); if (!d.photo) e.push('Foto wajib diunggah (foto formal & rapi)'); if (step >= 1 && !d.dob) e.push('Tanggal lahir wajib diisi'); if (step >= 2 && !d.regionId) e.push('Kecamatan wajib dipilih'); if (step >= 2 && !d.gen) e.push('Angkatan wajib diisi'); if (d.phone && !/^[0-9+\-\s]{8,16}$/.test(d.phone)) e.push('Format No HP tidak valid'); return e; };
     $('#cancel').onclick = () => m ? go('detail', m.id) : go('personel');
+    $('[name=photo]', f).onchange = async ev => { const fl = ev.target.files[0]; if (!fl) return; try { d.photo = await resizeImg(fl, 300, .8); $('#fava').innerHTML = ava(d, 'lg'); } catch (e) { toast('Foto tidak dapat dibaca', 1); } };
     $('#prev').onclick = async () => { await collect(); step--; draw(); };
     $('#freg2').onchange = async () => { await collect(); d.schoolId = ''; draw(); };
     if ($('#next')) $('#next').onclick = async () => { await collect(); const e = validate(); if (e.length) { $('#ferr').textContent = e.join('. '); return; } step++; draw(); if (step === 3) showDup(); };
