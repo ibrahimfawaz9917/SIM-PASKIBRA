@@ -34,8 +34,26 @@ language sql stable security definer set search_path = public as $$
   where col = 'users' and id = auth.uid()::text and coalesce((data->>'active')::boolean, true)
 $$;
 
+-- Peran efektif: akun personel yang sedang menjabat Sekretaris/Bendahara (atau wakilnya)
+-- pada periode kepengurusan aktif otomatis mendapat hak akses peran tersebut.
+create or replace function public.jabatan_role(p_member text) returns text
+language sql stable security definer set search_path = public as $$
+  select case when bool_or(lower(p.data->>'name') in ('sekretaris', 'wakil sekretaris')) then 'sekretaris'
+              when bool_or(lower(p.data->>'name') in ('bendahara', 'wakil bendahara')) then 'bendahara' end
+  from docs a
+  join docs p on p.col = 'positions' and p.id = a.data->>'positionId'
+  join docs pr on pr.col = 'periods' and pr.id = a.data->>'periodId' and coalesce((pr.data->>'active')::boolean, false)
+  where a.col = 'appointments' and a.data->>'memberId' = p_member
+    and (coalesce(a.data->>'end', '') = '' or a.data->>'end' >= to_char(now() at time zone 'Asia/Jakarta', 'YYYY-MM-DD'))
+$$;
+revoke all on function public.jabatan_role(text) from public, anon;
+grant execute on function public.jabatan_role(text) to authenticated;
+
 create or replace function public.my_role() returns text
-language sql stable security definer set search_path = public as $$ select me()->>'role' $$;
+language sql stable security definer set search_path = public as $$
+  select case when me()->>'role' = 'personel' and coalesce(me()->>'memberId', '') <> ''
+              then coalesce(jabatan_role(me()->>'memberId'), 'personel') else me()->>'role' end
+$$;
 
 create or replace function public.has_any_role(variadic roles text[]) returns boolean
 language sql stable security definer set search_path = public as $$ select coalesce(my_role() = any(roles), false) $$;
