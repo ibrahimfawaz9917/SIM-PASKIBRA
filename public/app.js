@@ -1768,7 +1768,7 @@ function templates() {
   const S = { a: { jabatan: 'Koordinator Umum', nama: '', nra: '' }, b: { jabatan: 'Ketua Pelaksana', nama: ketua, nra: '' }, c: { jabatan: 'Pembina\nPASKIBRA Kabupaten Kuningan', nama: '', nra: '' }, ...(mem.ttd || {}) };
   const kop = { ...KOP, ...(mem.kop || {}) };
   const imgs = {};
-  const sg = (k, t) => `<fieldset class="card" style="padding:10px;margin:0"><legend class="small" style="font-weight:700">${t}</legend><div class="grid" style="gap:8px"><label class="f">Jabatan<textarea name="${k}j" rows="2">${esc(S[k].jabatan)}</textarea></label><label class="f">Nama<input type="text" name="${k}n" list="sgl${k}" value="${esc(S[k].nama)}" placeholder="Ketik nama personel untuk memilih"></label>${k !== 'c' ? `<label class="f">NRA<input type="text" name="${k}r" value="${esc(S[k].nra)}" placeholder="NRA.001.26.001"></label>` : ''}<label class="f">Tanda tangan (PNG/JPG, opsional)<input type="file" name="${k}i" accept="image/png,image/jpeg"></label></div></fieldset>`;
+  const sg = (k, t) => `<fieldset class="card" style="padding:10px;margin:0"><legend class="small" style="font-weight:700">${t}</legend><div class="grid" style="gap:8px"><label class="f">Jabatan<textarea name="${k}j" rows="2">${esc(S[k].jabatan)}</textarea></label><label class="f">Nama<input type="text" name="${k}n" list="sgl${k}" value="${esc(S[k].nama)}" placeholder="Ketik nama personel untuk memilih"></label>${k !== 'c' ? `<label class="f">NRA<input type="text" name="${k}r" value="${esc(S[k].nra)}" placeholder="NRA.001.26.001"></label>` : `<label class="f">NIP (opsional)<input type="text" name="cr" value="${esc(S.c.nra || '')}" placeholder="mis. 19850101 201001 1 001" inputmode="numeric"></label>`}<label class="f">Tanda tangan (PNG/JPG, opsional)<input type="file" name="${k}i" accept="image/png,image/jpeg"></label></div></fieldset>`;
   modal('Buat surat (PDF)', `<form class="grid" id="tf">
    <div class="fg"><label class="f">Jenis surat<select name="t">${Object.keys(TEMPLATES).map(k => `<option>${k}</option>`).join('')}</select></label><label class="f">Nomor surat<input type="text" name="nomor" required></label><label class="f">Tanggal surat<input type="date" name="tanggal" value="${today()}" required></label><label class="f">Lampiran<input type="text" name="lampiran" value="-"></label></div>
    <label class="f">Perihal<input type="text" name="perihal" required></label>
@@ -1788,16 +1788,17 @@ function templates() {
     q('t').onchange = applyTpl; applyTpl();
     q('tglKeg').onchange = () => { const d = pdate(q('tglKeg').value); if (d) q('hari').value = HARI[d.getDay()]; };
     ['a', 'b', 'c'].forEach(k => {
-      q(k + 'n').onchange = () => { const m = offs.find(x => x.name === q(k + 'n').value); if (m && m.nia && q(k + 'r')) q(k + 'r').value = 'NRA.' + m.nia; };
+      q(k + 'n').onchange = () => { const m = offs.find(x => x.name === q(k + 'n').value); if (m && m.nia && k !== 'c') q(k + 'r').value = 'NRA.' + m.nia; };
       q(k + 'i').onchange = async e => { const fl = e.target.files[0]; imgs[k] = null; if (fl) try { imgs[k] = await sigImg(fl); } catch (x) { toast('Gambar tanda tangan tidak dapat dibaca', 1); } };
     });
     const vals = () => {
       const fd = new FormData(f), g = n => String(fd.get(n) || '').trim();
       const sub = s => s.replace(/\{(\w+)\}/g, (_, k) => ({ kegiatan: g('kegiatan') || '…', sapaan: g('sapaan') || 'Bapak/Ibu/Saudara/i', tahun: String(new Date().getFullYear()) })[k] ?? '');
-      const ttd = {}; ['a', 'b', 'c'].forEach(k => ttd[k] = { jabatan: g(k + 'j'), nama: g(k + 'n'), nra: k !== 'c' ? g(k + 'r') : '', img: imgs[k] });
+      const ttd = {}; ['a', 'b', 'c'].forEach(k => ttd[k] = { jabatan: g(k + 'j'), nama: g(k + 'n'), nra: k !== 'c' ? g(k + 'r') : (g('cr') ? (/^nip/i.test(g('cr')) ? g('cr') : 'NIP. ' + g('cr')) : ''), img: imgs[k] });
       return { t: g('t'), nomor: g('nomor'), tanggal: g('tanggal'), lampiran: g('lampiran'), perihal: g('perihal'), kepada: g('kepada'), di: g('di'), salam1: SALAM1, salam2: SALAM2, pembuka: sub(g('pembuka')), penutup: sub(g('penutup')), hari: g('hari'), tglKeg: g('tglKeg'), waktu: g('waktu'), tempat: g('tempat'), ttd, kop: { l1: g('k1'), l2: g('k2'), addr: g('ka'), email: g('ke'), web: g('kw') } };
     };
-    const remember = v => localStorage.setItem('sim-surat', JSON.stringify({ kop: v.kop, ttd: Object.fromEntries(Object.entries(v.ttd).map(([k, s]) => [k, { jabatan: s.jabatan, nama: s.nama, nra: s.nra }])) }));
+    const g0 = n => String(new FormData(f).get(n) || '').trim();
+    const remember = v => localStorage.setItem('sim-surat', JSON.stringify({ kop: v.kop, ttd: Object.fromEntries(Object.entries(v.ttd).map(([k, s]) => [k, { jabatan: s.jabatan, nama: s.nama, nra: k === 'c' ? g0('cr') : s.nra }])) }));
     $('#pv', b).onclick = async () => { const v = vals(); const doc = await letterPdf(v); if (!doc) return; const u = doc.output('bloburl'); const w = window.open(u, '_blank'); if (!w) save(`surat_${today()}.pdf`, doc.output('blob'), 'application/pdf'); };
     f.onsubmit = async e => {
       e.preventDefault(); const v = vals(); if (!v.ttd.a.nama && !v.ttd.b.nama && !v.ttd.c.nama) { $('#terr', b).textContent = 'Isi minimal satu nama penandatangan.'; return; }
