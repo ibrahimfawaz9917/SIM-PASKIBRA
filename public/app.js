@@ -205,6 +205,19 @@ function audit(action, obj, id, detail) {
 /* ---------- Sesi & hak akses ---------- */
 let U = null;
 async function hash(pw, salt) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pw)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+/* Peran dari jabatan: akun personel yang menjabat Sekretaris/Bendahara (atau wakilnya) di periode aktif mendapat hak peran itu */
+function jabRole(mid) {
+  const per = all('periods').find(x => x.active); if (!per || !mid) return '';
+  const names = all('appointments').filter(a => a.memberId === mid && a.periodId === per.id && (!a.end || a.end >= today())).map(a => norm(get('positions', a.positionId)?.name || ''));
+  return names.some(n => n === 'sekretaris' || n === 'wakilsekretaris') ? 'sekretaris' : names.some(n => n === 'bendahara' || n === 'wakilbendahara') ? 'bendahara' : '';
+}
+function withJab(u) {
+  if (!u) return u; const base = u.baseRole || u.role;
+  const r = base === 'personel' && u.memberId ? jabRole(u.memberId) : '';
+  if (r) return u.role === r && u.baseRole ? u : { ...u, role: r, baseRole: base };
+  if (u.baseRole) { const { baseRole, ...rest } = u; return { ...rest, role: base }; }
+  return u;
+}
 function restore() { if (SB) { const u = St.uid && get('users', St.uid); if (u && u.active !== false) U = u; return; } try { const id = sessionStorage.getItem('simpsk_u'); const u = id && get('users', id); if (u && u.active !== false) U = u; } catch (e) { } }
 const isKab = () => U && KAB.includes(U.role);
 const isAdm = () => U && ['superadmin', 'admin_kab'].includes(U.role);
@@ -388,6 +401,7 @@ function render() {
   if (/^v-[a-z0-9]+$/.test(h)) return SB ? renderVerifySb(root, h.slice(2)) : renderVerify(root, h.slice(2));
   if (SB ? !St.hasUsers : !all('users').length) return renderSetup(root);
   if (!U) restore();
+  if (U) U = withJab(U);
   if (!U) return renderLogin(root);
   if (/^a-[a-z0-9]+$/.test(h)) return renderCheckin(root, h.slice(2));
   renderShell(root);
