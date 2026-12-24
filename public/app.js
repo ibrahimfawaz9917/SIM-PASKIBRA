@@ -1655,7 +1655,7 @@ const canSeeLetter = l => isAdm() || U.role === 'sekretaris' || (l.access === 'k
 VIEWS.surat = el => {
   const q = norm(tab.sq || ''), fk = tab.sk || '', ft = tab.st || '';
   const ls = all('letters').filter(canSeeLetter).filter(l => (!q || norm(l.no + l.subject + l.party).includes(q)) && (!fk || l.category === fk) && (!ft || l.type === ft)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  el.innerHTML = `<div class="ph"><div><h1>Surat & Arsip</h1><p class="mute">${ls.length} dokumen</p></div>${can.letters() ? `<div class="row"><button class="btn ghost" id="tpl">Templat surat</button><button class="btn gold" id="nl">${ic('plus')} Catat surat/dokumen</button></div>` : ''}</div>
+  el.innerHTML = `<div class="ph"><div><h1>Surat & Arsip</h1><p class="mute">${ls.length} dokumen</p></div>${can.letters() ? `<div class="row"><button class="btn ghost" id="tpl">Buat surat (PDF)</button><button class="btn gold" id="nl">${ic('plus')} Catat surat/dokumen</button></div>` : ''}</div>
   <div class="card filters"><input type="search" id="sq" placeholder="Cari nomor, perihal, pengirim/penerima" value="${esc(tab.sq || '')}" aria-label="Cari"><select id="sk" aria-label="Kategori"><option value="">Semua kategori</option>${SURAT_KAT.map(k => `<option ${fk === k ? 'selected' : ''}>${k}</option>`).join('')}</select><select id="st2" aria-label="Jenis"><option value="">Masuk & keluar</option><option value="masuk" ${ft === 'masuk' ? 'selected' : ''}>Surat masuk</option><option value="keluar" ${ft === 'keluar' ? 'selected' : ''}>Surat keluar</option><option value="arsip" ${ft === 'arsip' ? 'selected' : ''}>Arsip/dokumen</option></select></div>
   <div class="card" style="padding:6px 8px"><div class="scroll"><table class="stack"><thead><tr><th>Tanggal</th><th>Nomor</th><th>Perihal</th><th>Jenis</th><th>Kategori</th><th>Pengirim/penerima</th><th>Berkas</th><th>Akses</th><th></th></tr></thead><tbody>${ls.map(l => `<tr><td>${fdate(l.date)}</td><td>${esc(l.no || '-')}</td><td><b>${esc(l.subject)}</b></td><td>${pill(l.type === 'masuk' ? 'Masuk' : l.type === 'keluar' ? 'Keluar' : 'Arsip', l.type === 'masuk' ? 'p-nav' : l.type === 'keluar' ? 'p-gold' : '')}</td><td>${esc(l.category)}</td><td>${esc(l.party || '-')}</td><td>${fileLink(l.file)}</td><td class="small">${esc(AKSES[l.access] || '-')}</td><td>${can.letters() ? `<button class="btn ghost sm" data-el="${esc(l.id)}">Ubah</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9"><div class="empty">Belum ada surat atau arsip</div></td></tr>'}</tbody></table></div></div>`;
   let tmr; $('#sq').oninput = e => { clearTimeout(tmr); tmr = setTimeout(() => { tab.sq = e.target.value; render(); const f = $('#sq'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 250); };
@@ -1664,7 +1664,7 @@ VIEWS.surat = el => {
   $$('[data-el]', el).forEach(x => x.onclick = () => letterForm(get('letters', x.dataset.el)));
   $('#tpl') && ($('#tpl').onclick = templates);
 };
-function nextLetterNo(cat) { const d = new Date(), y = d.getFullYear(); const n = all('letters').filter(l => l.type === 'keluar' && String(l.date).startsWith(y)).length + 1; const code = { Undangan: 'UND', 'Surat Tugas': 'ST', SK: 'SK', Pemberitahuan: 'PEMB' }[cat] || 'SEK'; return `${pad(n, 3)}/${code}/PASKIBRA-KNG/${ROMAN[d.getMonth()]}/${y}`; }
+function nextLetterNo(cat) { const d = new Date(), y = d.getFullYear(); const n = all('letters').filter(l => l.type === 'keluar' && String(l.date).startsWith(y)).length + 1; const code = { Undangan: 'UND', 'Surat Tugas': 'ST', SK: 'SK', Pemberitahuan: 'PEMB' }[cat] || 'SEK'; return `${pad(n, 3)}/PASKIBRA-KNG/${ROMAN[d.getMonth()]}/${y}`; }
 function letterForm(l = { type: 'keluar', category: 'Undangan', date: today(), access: 'kab' }) {
   modal(l.id ? 'Ubah surat/dokumen' : 'Catat surat/dokumen', `<form class="grid"><div class="fg"><label class="f">Jenis<select name="type"><option value="keluar" ${l.type === 'keluar' ? 'selected' : ''}>Surat keluar</option><option value="masuk" ${l.type === 'masuk' ? 'selected' : ''}>Surat masuk</option><option value="arsip" ${l.type === 'arsip' ? 'selected' : ''}>Arsip/dokumen</option></select></label><label class="f">Kategori<select name="category">${SURAT_KAT.map(k => `<option ${l.category === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label><label class="f">Tanggal<input type="date" name="date" value="${esc(l.date)}" required></label>
   <label class="f">Nomor surat<span class="row" style="flex-wrap:nowrap"><input type="text" name="no" value="${esc(l.no || '')}"><button type="button" class="btn ghost sm" id="gen">Buat</button></span></label></div>
@@ -1677,20 +1677,123 @@ function letterForm(l = { type: 'keluar', category: 'Undangan', date: today(), a
     $('#ldel', b) && ($('#ldel', b).onclick = async () => { close(); if (await confirmBox('Hapus catatan surat ini?', 'Hapus')) { St.del('letters', l.id); audit('delete', 'letters', l.id, l.subject); } });
   });
 }
+const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const KOP = { l1: 'PASUKAN PENGIBAR BENDERA', l2: 'KABUPATEN KUNINGAN', addr: 'Komplek Mashud Wisnusaputra, Kabupaten Kuningan, Jawa Barat 45511', email: 'admin@paskibrakuningan.org.id', web: 'http://paskibrakuningan.org.id' };
+const SALAM1 = 'Assalamu’alaikum wr.wb.', SALAM2 = 'Wassalamu’alaikum wr.wb.';
 const TEMPLATES = {
-  'Surat Undangan': `Nomor   : {nomor}\nLampiran: -\nPerihal : Undangan {kegiatan}\n\nKepada Yth.\n{penerima}\ndi tempat\n\nDengan hormat,\nSehubungan dengan akan dilaksanakannya {kegiatan}, kami mengundang Saudara/i untuk hadir pada:\n\nHari/tanggal : {tanggal}\nWaktu        : {waktu}\nTempat       : {tempat}\n\nDemikian undangan ini kami sampaikan. Atas perhatian dan kehadirannya kami ucapkan terima kasih.\n\nKuningan, {hari_ini}\nKetua PASKIBRA Kabupaten Kuningan\n\n\n{ketua}`,
-  'Surat Tugas': `SURAT TUGAS\nNomor: {nomor}\n\nYang bertanda tangan di bawah ini, Ketua PASKIBRA Kabupaten Kuningan, menugaskan kepada:\n\nNama    : {penerima}\nJabatan : {jabatan}\n\nUntuk {kegiatan} pada {tanggal} bertempat di {tempat}.\n\nDemikian surat tugas ini dibuat untuk dilaksanakan dengan penuh tanggung jawab.\n\nKuningan, {hari_ini}\nKetua\n\n\n{ketua}`,
-  'Pemberitahuan': `Nomor   : {nomor}\nPerihal : Pemberitahuan {kegiatan}\n\nKepada Yth.\n{penerima}\n\nDengan hormat,\nBersama ini kami beritahukan bahwa {kegiatan} akan dilaksanakan pada {tanggal}, pukul {waktu}, di {tempat}.\n\nAtas perhatiannya kami ucapkan terima kasih.\n\nKuningan, {hari_ini}\nSekretaris\n\n\n{sekretaris}`
+  'Permohonan Narasumber': { perihal: 'Permohonan Narasumber', kategori: 'Undangan', kepada: 'Yth. Ketua Purna PASKIBRAKA\nKabupaten Kuningan', pembuka: 'Dengan hormat diberitahukan, bahwa berdasarkan pada program kerja pengurus Pasukan Pengibar Bendera (PASKIBRA) Kabupaten Kuningan tahun {tahun}, kami akan mengadakan kegiatan **{kegiatan}**. Berkenaan dengan hal tersebut, kami mengajukan permohonan kepada {sapaan} untuk bertindak sebagai narasumber pada kegiatan yang akan dilaksanakan pada:', penutup: 'Demikian pemberitahuan dan undangan ini kami sampaikan, atas perhatian, kesediaan dan kehadirannya {sapaan}, kami ucapkan terima kasih.' },
+  'Undangan': { perihal: 'Undangan', kategori: 'Undangan', kepada: 'Yth. ', pembuka: 'Dengan hormat, sehubungan dengan akan dilaksanakannya kegiatan **{kegiatan}** oleh Pasukan Pengibar Bendera (PASKIBRA) Kabupaten Kuningan, kami mengundang {sapaan} untuk hadir pada:', penutup: 'Demikian undangan ini kami sampaikan, atas perhatian dan kehadirannya kami ucapkan terima kasih.' },
+  'Pemberitahuan': { perihal: 'Pemberitahuan', kategori: 'Pemberitahuan', kepada: 'Yth. ', pembuka: 'Dengan hormat, bersama ini kami beritahukan bahwa Pasukan Pengibar Bendera (PASKIBRA) Kabupaten Kuningan akan melaksanakan kegiatan **{kegiatan}** pada:', penutup: 'Demikian pemberitahuan ini kami sampaikan, atas perhatiannya kami ucapkan terima kasih.' },
+  'Surat Tugas': { perihal: 'Surat Tugas', kategori: 'Surat Tugas', kepada: 'Yth. ', pembuka: 'Dengan hormat, Pengurus Pasukan Pengibar Bendera (PASKIBRA) Kabupaten Kuningan menugaskan {sapaan} untuk melaksanakan tugas dalam kegiatan **{kegiatan}** yang akan dilaksanakan pada:', penutup: 'Demikian surat tugas ini dibuat untuk dilaksanakan dengan penuh tanggung jawab. Atas perhatiannya kami ucapkan terima kasih.' }
 };
+const tglPanjang = s => { const d = pdate(s); return d && !isNaN(d) ? `${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()}` : ''; };
+function sigImg(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const s = Math.min(1, 500 / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res({ src: c.toDataURL('image/png'), w: c.width, h: c.height }); }; im.onerror = rej; im.src = r.result; }; r.onerror = rej; r.readAsDataURL(file); });
+}
+// Teks rata kiri-kanan dengan **tebal**; mengembalikan y setelah paragraf
+function pdfRich(doc, text, x, y, w, lh, indent = 0) {
+  const words = []; String(text).split(/(\*\*[^*]+\*\*)/).forEach(seg => { const b = /^\*\*.*\*\*$/.test(seg); (b ? seg.slice(2, -2) : seg).split(/\s+/).filter(Boolean).forEach(t => words.push({ t, b })); });
+  const wd = o => { doc.setFont('times', o.b ? 'bold' : 'normal'); return doc.getTextWidth(o.t); };
+  doc.setFont('times', 'normal'); const sp = doc.getTextWidth(' ');
+  let line = [], lw = 0, first = true; const lines = [];
+  for (const o of words) { const ww = wd(o); const avail = w - (first ? indent : 0); if (line.length && lw + sp + ww > avail) { lines.push({ line, lw, ind: first ? indent : 0 }); first = false; line = []; lw = 0; } lw += (line.length ? sp : 0) + ww; line.push(o); }
+  if (line.length) lines.push({ line, lw, ind: first ? indent : 0, last: true });
+  for (const L of lines) {
+    const gap = L.last || L.line.length < 2 ? sp : sp + (w - L.ind - L.lw) / (L.line.length - 1);
+    let cx = x + L.ind; for (const o of L.line) { const ww = wd(o); doc.text(o.t, cx, y); cx += ww + gap; }
+    y += lh;
+  }
+  doc.setFont('times', 'normal'); return y;
+}
+async function letterPdf(v) {
+  if (!window.jspdf) { toast('Pustaka PDF belum termuat. Periksa koneksi internet lalu muat ulang halaman.', 1); return null; }
+  const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+  const W = doc.internal.pageSize.getWidth(), L = 22, R = W - 20, TW = R - L, lh = 5.6;
+  const lg = await logoPng();
+  if (lg) doc.addImage(lg, 'PNG', L - 4, 9, 27, 27);
+  const cx = W / 2 + 10; doc.setTextColor(0);
+  doc.setFont('times', 'bold'); doc.setFontSize(15); doc.text(v.kop.l1, cx, 16, { align: 'center' }); doc.text(v.kop.l2, cx, 22, { align: 'center' });
+  doc.setFont('times', 'normal'); doc.setFontSize(11.5); doc.text(v.kop.addr, cx, 28, { align: 'center' });
+  const p1 = 'Email: ', p2 = ', Website: '; const tw = doc.getTextWidth(p1 + v.kop.email + p2 + v.kop.web); let ex = cx - tw / 2;
+  const seg = (t, link) => { doc.setTextColor(...(link ? [0, 0, 238] : [0, 0, 0])); doc.text(t, ex, 33.5); const w = doc.getTextWidth(t); if (link) { doc.setDrawColor(0, 0, 238); doc.setLineWidth(0.2); doc.line(ex, 34.1, ex + w, 34.1); } ex += w; };
+  seg(p1); seg(v.kop.email, 1); seg(p2); seg(v.kop.web, 1); doc.setTextColor(0);
+  doc.setDrawColor(0); doc.setLineWidth(1.1); doc.line(L - 6, 37.5, R + 2, 37.5); doc.setLineWidth(0.3); doc.line(L - 6, 39, R + 2, 39);
+  // Nomor / Lampiran / Perihal
+  doc.setFontSize(12); let y = 49;
+  [['Nomor', v.nomor], ['Lampiran', v.lampiran || '-'], ['Perihal', v.perihal]].forEach(([k, t], i) => { doc.setFont('times', 'normal'); doc.text(k, L, y); doc.text(':', L + 30, y); doc.setFont('times', i === 2 ? 'bold' : 'normal'); const ls = doc.splitTextToSize(t || '-', 58); doc.text(ls, L + 32, y); y += lh * ls.length; });
+  // Kotak tujuan
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
+  const bx = 122, bw = R - bx + 2; const bl = [`Kuningan, ${tglPanjang(v.tanggal)}`, 'Kepada', ...doc.splitTextToSize(v.kepada || '', bw - 6), 'Di', v.di || 'Tempat'];
+  doc.setLineWidth(0.3); doc.rect(bx, 42, bw, bl.length * 5 + 5); bl.forEach((t, i) => doc.text(t, bx + 3, 48 + i * 5));
+  y = Math.max(y, 42 + bl.length * 5 + 5) + 12;
+  doc.setFontSize(12); doc.setFont('times', 'bold'); doc.text(v.salam1, L + 1, y); y += lh * 2;
+  doc.setFont('times', 'normal');
+  String(v.pembuka || '').split(/\n+/).filter(s => s.trim()).forEach(p => { y = pdfRich(doc, p, L, y, TW, lh, 2) + 1.5; });
+  const det = [['Hari', v.hari], ['Tanggal', tglPanjang(v.tglKeg)], ['Waktu', v.waktu], ['Tempat', v.tempat]].filter(r => r[1]);
+  if (det.length) { y += lh * 0.6; det.forEach(([k, t]) => { doc.text(k, L, y); const ls = doc.splitTextToSize(': ' + t, TW - 30); doc.text(ls, L + 30, y); y += lh * ls.length; }); y += lh * 0.8; }
+  String(v.penutup || '').split(/\n+/).filter(s => s.trim()).forEach(p => { y = pdfRich(doc, p, L, y, TW, lh, 8) + 1.5; });
+  y += lh * 0.6; doc.setFont('times', 'bold'); doc.text(v.salam2, L, y); y += lh * 2.6;
+  const jh = s => s && s.nama ? (String(s.jabatan || '').split('\n').length - 1) * lh + 22 + lh * (s.nra ? 1 : 0) : 0;
+  const need = Math.max(jh(v.ttd.a), jh(v.ttd.b)) + (v.ttd.c?.nama ? lh * 2 + jh(v.ttd.c) : 0); if (y + need > 287) { doc.addPage(); y = 25; }
+  const sign = (s, x, y0) => {
+    if (!s || !s.nama) return y0; doc.setFont('times', 'normal'); doc.setFontSize(12);
+    const jl = String(s.jabatan || '').split('\n'); jl.forEach((t, i) => doc.text(t, x, y0 + i * lh, { align: 'center' }));
+    const ys = y0 + (jl.length - 1) * lh; if (s.img) { const h = 17, w = Math.min(50, h * s.img.w / s.img.h); doc.addImage(s.img.src, 'PNG', x - w / 2, ys + 2, w, h); }
+    const yn = ys + 22; doc.setFont('times', 'bold'); doc.text(s.nama, x, yn, { align: 'center' }); const nw = doc.getTextWidth(s.nama); doc.setLineWidth(0.3); doc.line(x - nw / 2, yn + 0.8, x + nw / 2, yn + 0.8);
+    if (s.nra) doc.text(s.nra, x, yn + lh, { align: 'center' }); return yn + lh * (s.nra ? 2 : 1);
+  };
+  const two = v.ttd.a?.nama && v.ttd.b?.nama;
+  const y1 = Math.max(sign(v.ttd.a, two ? L + TW * 0.22 : W / 2, y), two ? sign(v.ttd.b, L + TW * 0.78, y) : 0);
+  if (v.ttd.c?.nama) sign({ ...v.ttd.c, jabatan: 'Mengetahui,\n' + v.ttd.c.jabatan }, W / 2, y1 + lh);
+  return doc;
+}
 function templates() {
-  const ketua = currentHolder('Ketua'), sek = currentHolder('Sekretaris');
-  modal('Templat surat', `<form class="grid"><label class="f">Templat<select name="t">${Object.keys(TEMPLATES).map(k => `<option>${k}</option>`).join('')}</select></label><div class="fg"><label class="f">Penerima<input type="text" name="penerima"></label><label class="f">Kegiatan / keperluan<input type="text" name="kegiatan"></label><label class="f">Tanggal<input type="date" name="tanggal"></label><label class="f">Waktu<input type="text" name="waktu" placeholder="08.00 WIB – selesai"></label><label class="f">Tempat<input type="text" name="tempat"></label><label class="f">Jabatan (surat tugas)<input type="text" name="jabatan"></label></div><textarea id="out" style="min-height:260px;font-family:ui-monospace,monospace;font-size:13px" readonly></textarea><div class="row"><button type="button" class="btn" id="cp">Salin teks</button><button type="button" class="btn ghost" id="dl">Unduh .txt</button><button type="button" class="btn ghost" id="rec">Catat sebagai surat keluar</button></div></form>`, (b, close) => {
-    let no = nextLetterNo('Undangan');
-    const fill = () => { const fd = new FormData($('form', b)); let t = TEMPLATES[fd.get('t')]; const v = { nomor: no, penerima: fd.get('penerima') || '…', kegiatan: fd.get('kegiatan') || '…', tanggal: fd.get('tanggal') ? fdate(fd.get('tanggal')) : '…', waktu: fd.get('waktu') || '…', tempat: fd.get('tempat') || '…', jabatan: fd.get('jabatan') || '…', hari_ini: fdate(today()), ketua: ketua || '(nama ketua)', sekretaris: sek || '(nama sekretaris)' }; $('#out', b).value = t.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? ''); };
-    $('form', b).oninput = () => { const t = $('[name=t]', b).value; no = nextLetterNo(t === 'Surat Tugas' ? 'Surat Tugas' : t === 'Pemberitahuan' ? 'Pemberitahuan' : 'Undangan'); fill(); }; fill();
-    $('#cp', b).onclick = async () => { try { await navigator.clipboard.writeText($('#out', b).value); toast('Teks disalin'); } catch (e) { $('#out', b).select(); toast('Tekan Ctrl+C untuk menyalin'); } };
-    $('#dl', b).onclick = () => save('surat_' + today() + '.txt', new Blob([$('#out', b).value], { type: 'text/plain' }));
-    $('#rec', b).onclick = () => { const fd = new FormData($('form', b)); const t = fd.get('t'); const id = uid(); St.set('letters', id, { type: 'keluar', category: t === 'Surat Undangan' ? 'Undangan' : t, date: today(), no, subject: (t + ' ' + (fd.get('kegiatan') || '')).trim(), party: fd.get('penerima'), access: 'kab', notes: $('#out', b).value.slice(0, 2000), by: U.id }); audit('create', 'letters', id, t); close(); toast('Dicatat sebagai surat keluar'); };
+  const mem = JSON.parse(localStorage.getItem('sim-surat') || '{}');
+  const offs = all('members').filter(official).sort(sortName);
+  const ketua = currentHolder('Ketua');
+  const S = { a: { jabatan: 'Koordinator Umum', nama: '', nra: '' }, b: { jabatan: 'Ketua Pelaksana', nama: ketua, nra: '' }, c: { jabatan: 'Pembina\nPASKIBRA Kabupaten Kuningan', nama: '', nra: '' }, ...(mem.ttd || {}) };
+  const kop = { ...KOP, ...(mem.kop || {}) };
+  const imgs = {};
+  const sg = (k, t) => `<fieldset class="card" style="padding:10px;margin:0"><legend class="small" style="font-weight:700">${t}</legend><div class="grid" style="gap:8px"><label class="f">Jabatan<textarea name="${k}j" rows="2">${esc(S[k].jabatan)}</textarea></label><label class="f">Nama<input type="text" name="${k}n" list="sgl" value="${esc(S[k].nama)}" placeholder="Kosongkan bila tidak dipakai"></label>${k !== 'c' ? `<label class="f">NRA<input type="text" name="${k}r" value="${esc(S[k].nra)}" placeholder="NRA.001.26.001"></label>` : ''}<label class="f">Tanda tangan (PNG/JPG, opsional)<input type="file" name="${k}i" accept="image/png,image/jpeg"></label></div></fieldset>`;
+  modal('Buat surat (PDF)', `<form class="grid" id="tf">
+   <div class="fg"><label class="f">Jenis surat<select name="t">${Object.keys(TEMPLATES).map(k => `<option>${k}</option>`).join('')}</select></label><label class="f">Nomor surat<input type="text" name="nomor" required></label><label class="f">Tanggal surat<input type="date" name="tanggal" value="${today()}" required></label><label class="f">Lampiran<input type="text" name="lampiran" value="-"></label></div>
+   <label class="f">Perihal<input type="text" name="perihal" required></label>
+   <div class="fg"><label class="f">Kepada (boleh beberapa baris)<textarea name="kepada" rows="3"></textarea></label><label class="f">Di<input type="text" name="di" value="Tempat"></label></div>
+   <div class="fg"><label class="f">Nama kegiatan<input type="text" name="kegiatan" placeholder="mis. BASIS (Bakal Calon Siswa) tingkat SMP/MTs dan SMA/SMK/MA sederajat se-Kabupaten Kuningan"></label><label class="f">Sapaan penerima di isi surat<input type="text" name="sapaan" placeholder="mis. Akang Ketua Purna PASKIBRAKA Kabupaten Kuningan"></label></div>
+   <div class="fg"><label class="f">Tanggal kegiatan<input type="date" name="tglKeg"></label><label class="f">Hari<input type="text" name="hari" placeholder="otomatis dari tanggal"></label><label class="f">Waktu<input type="text" name="waktu" placeholder="09.00 s.d selesai"></label><label class="f">Tempat<input type="text" name="tempat"></label></div>
+   <label class="f">Paragraf pembuka <span class="small mute" style="font-weight:400">(**teks** = huruf tebal; {kegiatan}, {sapaan}, {tahun} terisi otomatis)</span><textarea name="pembuka" rows="5"></textarea></label>
+   <label class="f">Paragraf penutup<textarea name="penutup" rows="3"></textarea></label>
+   <h3 style="margin:4px 0 0">Penandatangan</h3>
+   <datalist id="sgl">${offs.map(m => `<option value="${esc(m.name)}">${esc(m.nia || '')}</option>`).join('')}</datalist>
+   <div class="fg">${sg('a', 'Kiri')}${sg('b', 'Kanan')}${sg('c', 'Mengetahui (bawah tengah)')}</div>
+   <details><summary class="small" style="cursor:pointer;font-weight:600">Kop surat</summary><div class="fg" style="margin-top:8px"><label class="f">Baris 1<input type="text" name="k1" value="${esc(kop.l1)}"></label><label class="f">Baris 2<input type="text" name="k2" value="${esc(kop.l2)}"></label><label class="f">Alamat<input type="text" name="ka" value="${esc(kop.addr)}"></label><label class="f">Email<input type="text" name="ke" value="${esc(kop.email)}"></label><label class="f">Website<input type="text" name="kw" value="${esc(kop.web)}"></label></div></details>
+   <label class="chk"><input type="checkbox" name="rec" checked> Catat juga di daftar surat keluar</label>
+   <p id="terr" class="small" style="color:var(--red);margin:0"></p>
+   <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" id="pv">Pratinjau PDF</button><button class="btn">Unduh PDF</button></div></form>`, (b, close) => {
+    const f = $('#tf', b), q = n => $(`[name=${n}]`, f);
+    const applyTpl = () => { const t = TEMPLATES[q('t').value]; q('perihal').value = t.perihal; q('kepada').value = t.kepada; q('pembuka').value = t.pembuka; q('penutup').value = t.penutup; q('nomor').value = nextLetterNo(t.kategori); };
+    q('t').onchange = applyTpl; applyTpl();
+    q('tglKeg').onchange = () => { const d = pdate(q('tglKeg').value); if (d) q('hari').value = HARI[d.getDay()]; };
+    ['a', 'b', 'c'].forEach(k => {
+      q(k + 'n').onchange = () => { const m = offs.find(x => x.name === q(k + 'n').value); if (m && m.nia && q(k + 'r')) q(k + 'r').value = 'NRA.' + m.nia; };
+      q(k + 'i').onchange = async e => { const fl = e.target.files[0]; imgs[k] = null; if (fl) try { imgs[k] = await sigImg(fl); } catch (x) { toast('Gambar tanda tangan tidak dapat dibaca', 1); } };
+    });
+    const vals = () => {
+      const fd = new FormData(f), g = n => String(fd.get(n) || '').trim();
+      const sub = s => s.replace(/\{(\w+)\}/g, (_, k) => ({ kegiatan: g('kegiatan') || '…', sapaan: g('sapaan') || 'Bapak/Ibu/Saudara/i', tahun: String(new Date().getFullYear()) })[k] ?? '');
+      const ttd = {}; ['a', 'b', 'c'].forEach(k => ttd[k] = { jabatan: g(k + 'j'), nama: g(k + 'n'), nra: k !== 'c' ? g(k + 'r') : '', img: imgs[k] });
+      return { t: g('t'), nomor: g('nomor'), tanggal: g('tanggal'), lampiran: g('lampiran'), perihal: g('perihal'), kepada: g('kepada'), di: g('di'), salam1: SALAM1, salam2: SALAM2, pembuka: sub(g('pembuka')), penutup: sub(g('penutup')), hari: g('hari'), tglKeg: g('tglKeg'), waktu: g('waktu'), tempat: g('tempat'), ttd, kop: { l1: g('k1'), l2: g('k2'), addr: g('ka'), email: g('ke'), web: g('kw') } };
+    };
+    const remember = v => localStorage.setItem('sim-surat', JSON.stringify({ kop: v.kop, ttd: Object.fromEntries(Object.entries(v.ttd).map(([k, s]) => [k, { jabatan: s.jabatan, nama: s.nama, nra: s.nra }])) }));
+    $('#pv', b).onclick = async () => { const v = vals(); const doc = await letterPdf(v); if (!doc) return; const u = doc.output('bloburl'); const w = window.open(u, '_blank'); if (!w) save(`surat_${today()}.pdf`, doc.output('blob'), 'application/pdf'); };
+    f.onsubmit = async e => {
+      e.preventDefault(); const v = vals(); if (!v.ttd.a.nama && !v.ttd.b.nama && !v.ttd.c.nama) { $('#terr', b).textContent = 'Isi minimal satu nama penandatangan.'; return; }
+      const doc = await letterPdf(v); if (!doc) return; remember(v);
+      const fn = `${v.nomor.split('/')[0] || 'surat'}_${v.perihal.replace(/[^\w]+/g, '_').slice(0, 40)}.pdf`;
+      await save(fn, doc.output('blob'), 'application/pdf');
+      if (new FormData(f).get('rec')) { const id = uid(); St.set('letters', id, { type: 'keluar', category: TEMPLATES[v.t]?.kategori || 'Lainnya', date: v.tanggal, no: v.nomor, subject: v.perihal, party: v.kepada.replace(/\n/g, ' '), access: 'kab', notes: (v.perihal + ' — ' + (v.tempat || '')).slice(0, 500), by: U.id }); audit('create', 'letters', id, v.perihal); }
+      close(); toast('Surat PDF dibuat');
+    };
   });
 }
 function currentHolder(posName) { const p = all('positions').find(x => x.name === posName); const per = all('periods').find(x => x.active); if (!p || !per) return ''; const a = all('appointments').find(x => x.positionId === p.id && x.periodId === per.id && !x.end); return a ? get('members', a.memberId)?.name || '' : ''; }
