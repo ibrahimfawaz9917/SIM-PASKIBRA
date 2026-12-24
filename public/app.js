@@ -1746,8 +1746,8 @@ async function letterPdf(v) {
     if (!s || !s.nama) return y0; doc.setFont('times', 'normal'); doc.setFontSize(12);
     const jl = String(s.jabatan || '').split('\n'); jl.forEach((t, i) => doc.text(t, x, y0 + i * lh, { align: 'center' }));
     const ys = y0 + (jl.length - 1) * lh;
-    if (s.cap) { const cs = 30, cw = cs * Math.min(1.4, s.cap.w / s.cap.h); try { doc.setGState(new doc.GState({ opacity: 0.9 })); } catch (e) { } doc.addImage(s.cap.src, 'PNG', x - cw - 4 + 14, ys + 1, cw, cs); try { doc.setGState(new doc.GState({ opacity: 1 })); } catch (e) { } }
-    if (s.img) { const h = 17, w = Math.min(50, h * s.img.w / s.img.h); doc.addImage(s.img.src, 'PNG', x - w / 2, ys + 2, w, h); }
+    if (s.cap) { const cs = 29, cw = cs * Math.min(1.4, s.cap.w / s.cap.h); try { doc.setGState(new doc.GState({ opacity: 0.9 })); } catch (e) { } doc.addImage(s.cap.src, 'PNG', x - cw - 3, ys + 1, cw, cs); try { doc.setGState(new doc.GState({ opacity: 1 })); } catch (e) { } }
+    if (s.img) { const h = 17, w = Math.min(50, h * s.img.w / s.img.h); doc.addImage(s.img.src, 'PNG', x - w / 2 + (s.cap ? 10 : 0), ys + 2, w, h); }
     const yn = ys + 22; doc.setFont('times', 'bold'); doc.text(s.nama, x, yn, { align: 'center' }); const nw = doc.getTextWidth(s.nama); doc.setLineWidth(0.3); doc.line(x - nw / 2, yn + 0.8, x + nw / 2, yn + 0.8);
     if (s.nra) doc.text(s.nra, x, yn + lh, { align: 'center' }); return yn + lh * (s.nra ? 2 : 1);
   };
