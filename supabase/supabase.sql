@@ -38,8 +38,8 @@ $$;
 -- pada periode kepengurusan aktif otomatis mendapat hak akses peran tersebut.
 create or replace function public.jabatan_role(p_member text) returns text
 language sql stable security definer set search_path = public as $$
-  select case when bool_or(lower(p.data->>'name') in ('sekretaris', 'wakil sekretaris')) then 'sekretaris'
-              when bool_or(lower(p.data->>'name') in ('bendahara', 'wakil bendahara')) then 'bendahara' end
+  select case when bool_or(lower(trim(p.data->>'name')) ~ '^(wakil )?sekretaris( ?[0-9]+)?$') then 'sekretaris'
+              when bool_or(lower(trim(p.data->>'name')) ~ '^(wakil )?bendahara( ?[0-9]+)?$') then 'bendahara' end
   from docs a
   join docs p on p.col = 'positions' and p.id = a.data->>'positionId'
   join docs pr on pr.col = 'periods' and pr.id = a.data->>'periodId' and coalesce((pr.data->>'active')::boolean, false)
