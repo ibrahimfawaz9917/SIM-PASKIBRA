@@ -1373,10 +1373,15 @@ async function pdfLpj(e) {
   doc.autoTable({ ...T, startY: y, head: [['No', 'Waktu', 'Acara', 'Penanggung jawab']], body: (e.rundown || []).length ? e.rundown.map((r, i) => [i + 1, r.t || '-', r.a || '-', r.p || '-']) : [[{ content: 'Rundown belum diisi', colSpan: 4, styles: { halign: 'center' } }]], columnStyles: { 0: { cellWidth: 10, halign: 'center' }, 1: { cellWidth: 32 }, 3: { cellWidth: 45 } } }); after();
   head('C. Rekap Kehadiran');
   doc.autoTable({ ...T, startY: y, head: [['Total peserta', 'Hadir', 'Hadir L', 'Hadir P', 'Izin', 'Sakit', 'Tanpa ket.', '% Hadir']], body: [[ps.length, cnt('H'), sa.t.hL, sa.t.hP, cnt('I'), cnt('S'), cnt('A'), pct(cnt('H'), ps.length)]], styles: { ...T.styles, halign: 'center' }, headStyles: { ...T.headStyles, halign: 'center' } }); after();
+  { const gs = gaSection(groupAtt(ps, sOf)); doc.setFont('times', 'normal'); doc.setFontSize(10.5); doc.text('Rekap kehadiran per angkatan / kategori:', L, y - 2); y += 1;
+    doc.autoTable({ ...T, startY: y, styles: { ...T.styles, fontSize: 9, cellPadding: 1.4 }, head: [gs.head], body: gs.body, foot: [gs.foot], footStyles: { fillColor: [245, 245, 245], textColor: 20, fontStyle: 'bold' }, columnStyles: { 0: { cellWidth: 9, halign: 'center' }, ...Object.fromEntries([2, 3, 4, 5, 6, 7, 8, 9].map(i => [i, { halign: 'center', cellWidth: 15 }])) } }); after(); }
   doc.setFont('times', 'normal'); doc.setFontSize(10.5); doc.text(`Rekap kehadiran per sekolah/unit (${sa.count} sekolah/unit):`, L, y - 2); y += 1;
   doc.autoTable({ ...T, startY: y, styles: { ...T.styles, fontSize: 8.5, cellPadding: 1.2 }, head: [['No', 'Sekolah/unit', 'Peserta', 'Hadir L', 'Hadir P', 'Jml hadir', 'Izin', 'Sakit', 'Alpa', '%']], body: sa.section.body.map(r => [r[0], r[1], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12]]), foot: [['', 'Jumlah', sa.t.nL + sa.t.nP, sa.t.hL, sa.t.hP, sa.t.hL + sa.t.hP, sa.t.I, sa.t.S, sa.t.A, pct(sa.t.hL + sa.t.hP, sa.t.nL + sa.t.nP)]], footStyles: { fillColor: [245, 245, 245], textColor: 20, fontStyle: 'bold' }, columnStyles: { 0: { cellWidth: 9, halign: 'center' }, ...Object.fromEntries([2, 3, 4, 5, 6, 7, 8, 9].map(i => [i, { halign: 'center', cellWidth: 14 }])) } }); after();
-  head('D. Daftar Hadir Peserta');
-  doc.autoTable({ ...T, startY: y, styles: { ...T.styles, fontSize: 8.5, cellPadding: 1.2 }, head: [['No', 'Nama', 'NRA', 'Sekolah/unit', 'Kehadiran']], body: ps.length ? ps.map((m, i) => { const s = sOf(m); return [i + 1, m.name, m.nia || '-', schName(m.schoolId), s ? ABS[s][0] : 'Belum tercatat']; }) : [[{ content: 'Belum ada peserta', colSpan: 5, styles: { halign: 'center' } }]], columnStyles: { 0: { cellWidth: 9, halign: 'center' }, 2: { cellWidth: 26 }, 4: { cellWidth: 28, halign: 'center' } }, didParseCell: d => { if (d.section === 'body' && d.column.index === 4 && ABS_COLOR[d.cell.raw]) d.cell.styles.textColor = ABS_COLOR[d.cell.raw]; } }); after();
+  head('D. Daftar Hadir Peserta'); y += 2;
+  const ga = groupAtt(ps, sOf);
+  if (!ga.length) { doc.setFont('times', 'italic'); doc.setFontSize(10.5); doc.text('Belum ada peserta.', L, y + 2); y += 10; }
+  ga.forEach(g => { if (y > H - 35) { doc.addPage(); y = 20; } doc.setFont('times', 'bold'); doc.setFontSize(10.5); doc.text(`${g.name} — ${g.n} orang, hadir ${g.H} (${pct(g.H, g.n)})`, L, y + 1); y += 3;
+    doc.autoTable({ ...T, startY: y, styles: { ...T.styles, fontSize: 8.5, cellPadding: 1.2 }, head: [['No', 'Nama', 'NRA', 'Sekolah/unit', 'Kehadiran']], body: g.ms.map((m, i) => { const s = sOf(m); return [i + 1, m.name, m.nia || '-', schName(m.schoolId), s ? ABS[s][0] : 'Belum tercatat']; }), columnStyles: { 0: { cellWidth: 9, halign: 'center' }, 2: { cellWidth: 26 }, 4: { cellWidth: 28, halign: 'center' } }, didParseCell: d => { if (d.section === 'body' && d.column.index === 4 && ABS_COLOR[d.cell.raw]) d.cell.styles.textColor = ABS_COLOR[d.cell.raw]; } }); after(); });
   const dok = e.docs || [];
   head('E. Dokumentasi Kegiatan');
   if (!dok.length) { doc.setFont('times', 'italic'); doc.setFontSize(10.5); doc.text('Belum ada foto dokumentasi.', L, y + 4); y += 12; }
@@ -1431,7 +1436,7 @@ VIEWS.event = el => {
   $('#qx') && ($('#qx').onclick = () => St.upd('events', e.id, { qr: { expires: nowIso() } }));
   $$('[data-m]', el).forEach(b => b.onclick = () => mark(e.id, b.dataset.m, b.dataset.s, 'manual'));
   $('#aq') && ($('#aq').oninput = ev => { const q = norm(ev.target.value); $$('#atb tr', el).forEach(r => r.hidden = q && !(r.dataset.n || '').includes(q)); });
-  $('#ax').onclick = () => exportX('absensi_' + norm(e.title).slice(0, 20), ps.map(m => { const r = recs[m.id]; const s = r?.s || (st === 'selesai' ? 'A' : ''); return { Nama: m.name, NRA: m.nia, 'Sekolah/Unit': schName(m.schoolId), Kecamatan: regName(m.regionId), Status: s ? ABS[s][0] : 'Belum tercatat', Waktu: r ? fdt(r.t) : '' }; }));
+  $('#ax').onclick = () => exportX('absensi_' + norm(e.title).slice(0, 20), [...ps].sort((a, b) => grpKey(a).localeCompare(grpKey(b))).map(m => { const r = recs[m.id]; const s = r?.s || (st === 'selesai' ? 'A' : ''); return { 'Angkatan/Kategori': grpName(m), Nama: m.name, NRA: m.nia, 'Sekolah/Unit': schName(m.schoolId), Kecamatan: regName(m.regionId), Status: s ? ABS[s][0] : 'Belum tercatat', Waktu: r ? fdt(r.t) : '' }; }));
   $('#apdf').onclick = () => pdfEvent(e);
   $('#sc') && ($('#sc').onclick = () => {
     if (st !== 'berlangsung') { toast('Absensi pindai hanya dapat dipakai saat kegiatan berlangsung', 1); return; }
@@ -1591,6 +1596,14 @@ function pdfMembers(list, filterText) {
 }
 
 // Rekap kehadiran per sekolah, dipisah laki-laki (L) dan perempuan (P). items: [{ m, s }] dengan s = H/I/S/A/''
+/* Kelompok peserta: anggota per angkatan (tahun terbaru dulu), lalu kategori lain (alumni, pelatih, pembina, …) */
+const grpKey = m => m.category === 'anggota' || !m.category ? 'a' + (9999 - (+m.gen || 0)) : 'k' + (['alumni', 'pelatih', 'pembina'].indexOf(m.category) + 10) + m.category;
+const grpName = m => m.category === 'anggota' || !m.category ? (m.gen ? 'Angkatan ' + m.gen : 'Anggota (angkatan belum diisi)') : (KAT[m.category] || m.category);
+function groupAtt(ps, sOf) {
+  const g = {};
+  ps.forEach(m => { const k = grpKey(m); const r = g[k] || (g[k] = { k, name: grpName(m), ms: [], n: 0, H: 0, hL: 0, hP: 0, I: 0, S: 0, A: 0, B: 0 }); r.ms.push(m); r.n++; const s = sOf(m); if (s === 'H') { r.H++; r[m.gender === 'P' ? 'hP' : 'hL']++; } else if (s) r[s]++; else r.B++; });
+  return Object.values(g).sort((a, b) => a.k.localeCompare(b.k));
+}
 function schoolAtt(items) {
   const g = {};
   items.forEach(({ m, s }) => { const k = m.schoolId || ''; const r = g[k] || (g[k] = { k, reg: m.regionId, nL: 0, nP: 0, hL: 0, hP: 0, I: 0, S: 0, A: 0 }); const sx = m.gender === 'P' ? 'P' : 'L'; r['n' + sx]++; if (s === 'H') r['h' + sx]++; else if (s) r[s]++; });
@@ -1607,23 +1620,29 @@ function schoolAtt(items) {
 }
 
 // 2. Absensi satu kegiatan
+function gaSection(ga) {
+  const t = ga.reduce((a, g) => { ['n', 'H', 'hL', 'hP', 'I', 'S', 'A', 'B'].forEach(x => a[x] += g[x]); return a; }, { n: 0, H: 0, hL: 0, hP: 0, I: 0, S: 0, A: 0, B: 0 });
+  return { heading: 'Rekap kehadiran per angkatan / kategori', head: ['No', 'Angkatan / kategori', 'Peserta', 'Hadir L', 'Hadir P', 'Jml hadir', 'Izin', 'Sakit', 'Alpa', '% Hadir'],
+    body: ga.map((g, i) => [i + 1, g.name, g.n, g.hL, g.hP, g.H, g.I, g.S, g.A, pct(g.H, g.n)]), foot: ['', 'Jumlah', t.n, t.hL, t.hP, t.H, t.I, t.S, t.A, pct(t.H, t.n)],
+    cols: Object.fromEntries([[0, { halign: 'center', cellWidth: 9 }], [1, { fontStyle: 'bold' }], ...[2, 3, 4, 6, 7, 8].map(i => [i, { halign: 'center' }]), [5, { halign: 'center', fontStyle: 'bold' }], [9, { halign: 'center', fontStyle: 'bold' }]]) };
+}
 function pdfEvent(e) {
   const st = evState(e), recs = get('attendance', e.id)?.recs || {};
   const ps = participants(e).filter(m => U.role === 'personel' ? m.id === U.memberId : scopeMembers().some(x => x.id === m.id)).sort((a, b) => schName(a.schoolId).localeCompare(schName(b.schoolId)) || sortName(a, b));
   const sOf = m => recs[m.id]?.s || (st === 'selesai' ? 'A' : '');
   const cnt = k => ps.filter(m => sOf(m) === k).length;
   const belum = ps.filter(m => !sOf(m)).length;
-  const sa = schoolAtt(ps.map(m => ({ m, s: sOf(m) })));
+  const sa = schoolAtt(ps.map(m => ({ m, s: sOf(m) }))), ga = groupAtt(ps, sOf);
   return pdfReport({
     title: 'Daftar Hadir Kegiatan', subtitle: e.title, file: 'absensi_' + norm(e.title).replace(/[^a-z0-9]+/g, '_').slice(0, 30),
     info: [['Nama kegiatan', e.title], ['Hari, tanggal', (pdate(e.date) ? ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][pdate(e.date).getDay()] + ', ' : '') + fdate(e.date)], ['Waktu', `${e.start || '-'} – ${e.end || '-'} WIB`], ['Lokasi', e.location || '-'], ['Peserta sasaran', targetLabel(e.target) + (e.cats?.length ? ' (' + e.cats.map(k => KAT[k]).join(', ') + ')' : '')], ['Status kegiatan', EVS[st][0]], ...(e.desc ? [['Keterangan', e.desc]] : [])],
     summary: [['Jumlah sekolah/unit', sa.count], ['Total peserta', ps.length], ['Hadir', cnt('H')], ['Hadir laki-laki', sa.t.hL], ['Hadir perempuan', sa.t.hP], ['Izin', cnt('I')], ['Sakit', cnt('S')], ['Tanpa keterangan', cnt('A')], ...(belum ? [['Belum tercatat', belum]] : []), ['Persentase hadir', pct(cnt('H'), ps.length)]],
     landscape: true,
-    sections: [sa.section, { heading: 'Daftar hadir peserta', head: ['No', 'Nama', 'NRA', 'Sekolah/unit', 'Kecamatan', 'Kehadiran', 'Waktu dicatat', 'Cara'],
-      body: ps.map((m, i) => { const r = recs[m.id], s = sOf(m); return [i + 1, m.name, m.nia || '-', schName(m.schoolId), regName(m.regionId), s ? ABS[s][0] : 'Belum tercatat', r ? fdt(r.t) : '-', r?.via || (s === 'A' && !r ? 'otomatis' : '-')]; }),
+    sections: [gaSection(ga), sa.section, ...ga.map((g, gi) => ({ heading: `Daftar hadir — ${g.name} (${g.n} orang, hadir ${g.H})`, head: ['No', 'Nama', 'NRA', 'Sekolah/unit', 'Kecamatan', 'Kehadiran', 'Waktu dicatat', 'Cara'],
+      body: g.ms.map((m, i) => { const r = recs[m.id], s = sOf(m); return [i + 1, m.name, m.nia || '-', schName(m.schoolId), regName(m.regionId), s ? ABS[s][0] : 'Belum tercatat', r ? fdt(r.t) : '-', r?.via || (s === 'A' && !r ? 'otomatis' : '-')]; }),
       cols: { 0: { halign: 'center', cellWidth: 9 }, 1: { fontStyle: 'bold' }, 5: { halign: 'center' } },
       color: (i, v) => i === 5 ? ABS_COLOR[v] : null,
-      note: st === 'selesai' ? 'Peserta yang tidak memiliki catatan saat kegiatan selesai dihitung "Tanpa Keterangan".' : '' }],
+      note: gi === 0 && st === 'selesai' ? 'Peserta yang tidak memiliki catatan saat kegiatan selesai dihitung "Tanpa Keterangan".' : '' }))],
     signers: [['Mengetahui,', 'Koordinator Umum PASKIBRA Kab. Kuningan', ''], ['Kuningan, ' + fdate(today()), 'Penanggung jawab kegiatan', U?.name || '']]
   });
 }
