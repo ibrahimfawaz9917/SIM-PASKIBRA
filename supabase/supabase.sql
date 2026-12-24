@@ -430,3 +430,19 @@ revoke execute on function public.login_email(text, text), public._set_auth_emai
   public.set_my_email(text), public.admin_set_email(uuid, text) from public, anon, authenticated;
 grant execute on function public.login_email(text, text) to anon, authenticated;
 grant execute on function public.set_my_email(text), public.admin_set_email(uuid, text) to authenticated;
+
+-- ---------- Hapus akun pengguna (oleh admin) ----------
+-- Menghapus akun masuk (auth) dan profil akun. Data personel yang terhubung tidak ikut dihapus.
+create or replace function public.admin_delete_user(p_uid uuid) returns void
+language plpgsql security definer set search_path = public, auth as $$
+declare v_role text;
+begin
+  if not is_admin() then raise exception 'Tidak berwenang' using errcode = '42501'; end if;
+  if p_uid = auth.uid() then raise exception 'Tidak dapat menghapus akun sendiri'; end if;
+  select data->>'role' into v_role from docs where col = 'users' and id = p_uid::text;
+  if v_role = 'superadmin' and my_role() <> 'superadmin' then raise exception 'Hanya Super Admin yang dapat menghapus akun Super Admin' using errcode = '42501'; end if;
+  delete from docs where col = 'users' and id = p_uid::text;
+  delete from auth.users where id = p_uid;
+end $$;
+revoke all on function public.admin_delete_user(uuid) from public, anon;
+grant execute on function public.admin_delete_user(uuid) to authenticated;

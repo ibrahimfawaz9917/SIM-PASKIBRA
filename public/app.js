@@ -1949,7 +1949,13 @@ function userForm(u = {}) {
   <label class="f" id="umem">Data personel<input type="text" name="mname" list="uml" value="${esc(get('members', u.memberId)?.name || '')}"><datalist id="uml">${all('members').filter(official).sort(sortName).map(m => `<option value="${esc(m.name)}">${esc(m.nia || '')}</option>`).join('')}</datalist></label>
   <label class="f">${u.id ? 'Kata sandi baru (kosongkan bila tetap)' : 'Kata sandi awal'}<input type="text" name="pw" ${u.id ? '' : 'required'} minlength="8" value="${u.id ? '' : 'Paskibra' + Math.floor(1000 + Math.random() * 9000)}"></label></div>
   ${SB ? `<label class="f">Email (untuk lupa kata sandi)<input type="email" name="email" value="${esc(realEmail(u.email) ? u.email : '')}" autocapitalize="none" placeholder="opsional"></label>` : ''}
-  <label class="chk"><input type="checkbox" name="active" ${u.active !== false ? 'checked' : ''}> Akun aktif (hapus centang untuk mencabut akses admin yang sudah tidak bertugas)</label><p id="ue" class="small" style="color:var(--red)"></p><button class="btn">Simpan</button></form>`, (b, close) => {
+  <label class="chk"><input type="checkbox" name="active" ${u.active !== false ? 'checked' : ''}> Akun aktif (hapus centang untuk mencabut akses admin yang sudah tidak bertugas)</label><p id="ue" class="small" style="color:var(--red)"></p><div class="row" style="justify-content:space-between">${u.id && u.id !== U.id && (u.role !== 'superadmin' || U.role === 'superadmin') ? '<button type="button" class="btn ghost" id="udel" style="color:var(--red)">Hapus akun</button>' : '<span></span>'}<button class="btn">Simpan</button></div></form>`, (b, close) => {
+    $('#udel', b) && ($('#udel', b).onclick = async () => {
+      close(); if (!(await confirmBox(`Hapus akun "${u.username}" (${u.name || '-'})? Akun tidak bisa dipakai masuk lagi. Data personel yang terhubung tetap tersimpan.`, 'Hapus akun'))) return;
+      if (SB) { const r = await St.sb.rpc('admin_delete_user', { p_uid: u.id }); if (r.error) return toast('Gagal menghapus akun: ' + r.error.message, 1); St.sbRefresh('users', u.id); }
+      else St.del('users', u.id);
+      audit('delete', 'users', u.id, u.username); toast('Akun ' + u.username + ' dihapus');
+    });
     const sync = () => { const r = $('#ur', b).value; $('#ureg', b).hidden = r !== 'admin_kec'; $('#usch', b).hidden = r !== 'admin_sekolah'; $('#umem', b).hidden = r !== 'personel'; }; sync(); $('#ur', b).onchange = sync;
     $('form', b).onsubmit = async e => { e.preventDefault(); const fd = new FormData(e.target); const un = fd.get('username').trim().toLowerCase(); const role = fd.get('role');
       if (all('users').some(x => x.username === un && x.id !== u.id)) { $('#ue', b).textContent = 'Nama pengguna sudah dipakai'; return; }
