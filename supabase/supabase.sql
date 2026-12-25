@@ -141,6 +141,13 @@ language sql stable security definer set search_path = public as $$
                                 else is_admin() or p_data->>'by' = auth.uid()::text end
     when 'audit'         then p_data->>'uid' = auth.uid()::text
     when 'resets'        then is_admin()
+    -- Utas: semua akun aktif boleh memposting, menyukai, berkomentar atas nama sendiri; admin boleh menghapus
+    when 'posts'         then me() is not null and ((p_op = 'delete' and is_admin())
+                              or (p_data->>'by' = auth.uid()::text and length(coalesce(p_data->>'text', '')) <= 2000))
+    when 'comments'      then me() is not null and ((p_op = 'delete' and is_admin())
+                              or (p_data->>'by' = auth.uid()::text and length(coalesce(p_data->>'text', '')) <= 500))
+    when 'likes'         then me() is not null and ((p_op = 'delete' and is_admin())
+                              or (p_data->>'uid' = auth.uid()::text and p_id = (p_data->>'pid') || '~' || auth.uid()::text))
     else false end, false)
 $$;
 
@@ -163,6 +170,11 @@ language plpgsql security definer set search_path = public as $$
 begin
   new.updated_at := now();
   new.updated_by := auth.uid();
+  -- Utas: nama penulis selalu diambil dari akun yang masuk, tidak bisa dipalsukan
+  if new.col in ('posts', 'comments', 'likes') and auth.uid() is not null then
+    new.data := new.data || jsonb_build_object('name', me()->>'name');
+    if new.col = 'posts' then new.data := new.data || jsonb_build_object('mid', coalesce(me()->>'memberId', '')); end if;
+  end if;
   if new.col = 'members' and auth.uid() is not null
      and new.data->>'vstatus' = 'disetujui'
      and (tg_op = 'INSERT' or coalesce(old.data->>'vstatus','') <> 'disetujui') then
@@ -380,10 +392,16 @@ do $$ begin
     insert into storage.buckets (id, name, public) values ('berkas', 'berkas', false) on conflict (id) do nothing;
     execute 'drop policy if exists berkas_read on storage.objects';
     execute 'drop policy if exists berkas_write on storage.objects';
+    execute 'drop policy if exists berkas_hapus_foto on storage.objects';
     execute $p$create policy berkas_read on storage.objects for select to authenticated
              using (bucket_id = 'berkas' and public.me() is not null)$p$;
     execute $p$create policy berkas_write on storage.objects for insert to authenticated
-             with check (bucket_id = 'berkas' and public.my_role() <> 'personel')$p$;
+             with check (bucket_id = 'berkas' and public.me() is not null
+                         and (public.my_role() <> 'personel' or name like 'post-%'))$p$;
+    -- Foto utas dihapus pemilik/admin; foto dokumentasi kegiatan dihapus pengunggah/admin
+    execute $p$create policy berkas_hapus_foto on storage.objects for delete to authenticated
+             using (bucket_id = 'berkas' and public.me() is not null and (name like 'post-%' or name like 'dok-%')
+                    and (public.is_admin() or owner_id = auth.uid()::text))$p$;
   end if;
 end $$;
 
