@@ -775,8 +775,9 @@ function filteredMembers() {
 VIEWS.personel = el => {
   const list = filteredMembers(), PER = 50, pages = Math.max(1, Math.ceil(list.length / PER)); page = Math.min(page, pages - 1);
   const o = (v, l, cur) => `<option value="${esc(v)}" ${cur === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
+  const pendAll = list.filter(m => m.vstatus === 'menunggu' && can.verify(m));
   el.innerHTML = `<div class="ph"><div><h1>Database Personel</h1><p class="mute">${esc(scopeLabel())} · ${list.length.toLocaleString('id-ID')} data</p></div>
-   <div class="row">${can.addMember() ? `<button class="btn ghost" id="imp">${ic('up')} Import Excel</button>` : ''}<button class="btn ghost" id="exp">${ic('down')} Excel</button><button class="btn ghost" id="ppdf">${ic('down')} PDF</button>${can.addMember() ? `<button class="btn gold" id="add">${ic('plus')} Tambah</button>` : ''}</div></div>
+   <div class="row">${pendAll.length ? `<button class="btn gold" id="apall">✓ Setujui semua (${pendAll.length})</button>` : ''}${can.addMember() ? `<button class="btn ghost" id="imp">${ic('up')} Import Excel</button>` : ''}<button class="btn ghost" id="exp">${ic('down')} Excel</button><button class="btn ghost" id="ppdf">${ic('down')} PDF</button>${can.addMember() ? `<button class="btn gold" id="add">${ic('plus')} Tambah</button>` : ''}</div></div>
   <div class="card"><div class="filters">
    <input type="search" id="fq" placeholder="Cari nama, NRA, atau HP" value="${esc(filt.q)}" aria-label="Cari">
    ${isKab() ? `<select id="freg" aria-label="Kecamatan"><option value="">Semua kecamatan</option>${regionsSorted().map(r => o(r.id, r.name, filt.reg)).join('')}</select>` : ''}
@@ -795,6 +796,13 @@ VIEWS.personel = el => {
   $$('tr[data-id]', el).forEach(r => { r.onclick = () => go('detail', r.dataset.id); r.onkeydown = e => e.key === 'Enter' && go('detail', r.dataset.id); });
   $('#add') && ($('#add').onclick = () => go('form'));
   $('#imp') && ($('#imp').onclick = importDialog);
+  $('#apall') && ($('#apall').onclick = async () => {
+    const f = [filt.q && 'pencarian "' + filt.q + '"', filt.reg && 'Kec. ' + regName(filt.reg), filt.sch && schName(filt.sch), filt.cat && KAT[filt.cat], filt.gen && 'angkatan ' + filt.gen].filter(Boolean).join(', ');
+    if (!(await confirmBox(`Setujui semua ${pendAll.length} data personel yang menunggu verifikasi${f ? ' (' + f + ')' : ''}? NRA akan diterbitkan otomatis untuk yang belum punya.`, 'Setujui semua'))) return;
+    const ms = [...pendAll].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || sortName(a, b));
+    let nra = 0; ms.forEach(m => { if (approve(get('members', m.id), true)) nra++; });
+    toast(`${ms.length} data disetujui` + (nra ? `, ${nra} NRA diterbitkan` : '')); render();
+  });
   $('#exp').onclick = () => exportX('personel', list.map(memberRow));
   $('#ppdf').onclick = () => pdfMembers(list, [filt.q && 'Pencarian "' + filt.q + '"', filt.reg && 'Kec. ' + regName(filt.reg), filt.sch && schName(filt.sch), filt.cat && KAT[filt.cat], filt.gen && 'Angkatan ' + filt.gen, filt.st && STATUS[filt.st], filt.vs && VS[filt.vs][0]].filter(Boolean).join(', '));
   $('#pv') && ($('#pv').onclick = () => { page--; render(); }); $('#nx') && ($('#nx').onclick = () => { page++; render(); });
@@ -848,12 +856,13 @@ function nextNia(m) {
   return pre + pad(max + 1, 3);
 }
 const pendingUsers = () => all('users').filter(u => u.pending).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
-function approve(m) {
+function approve(m, quiet) {
   const patch = { vstatus: 'disetujui', vnote: '', verifiedBy: U.id, verifiedAt: nowIso() };
   if (!m.nia) patch.nia = nextNia(m);
   St.upd('members', m.id, patch); audit('approve', 'members', m.id, m.name + (patch.nia ? ' · NRA ' + patch.nia : ''));
   if (isAdm()) all('users').filter(u => u.memberId === m.id && u.pending).forEach(u => { St.upd('users', u.id, { active: true, pending: false, approvedBy: U.id, approvedAt: nowIso() }); audit('approve', 'users', u.id, 'akun ' + u.username + ' disetujui'); });
-  toast('Data disetujui' + (patch.nia ? ', NRA ' + patch.nia + ' diterbitkan' : ''));
+  if (!quiet) toast('Data disetujui' + (patch.nia ? ', NRA ' + patch.nia + ' diterbitkan' : ''));
+  return patch.nia;
 }
 function dupCheck(d, selfId) {
   const n = norm(d.name);
