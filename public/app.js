@@ -47,7 +47,7 @@ const VS = { draft: ['Draft', ''], menunggu: ['Menunggu Verifikasi', 'p-warn'], 
 const ABS = { H: ['Hadir', 'p-ok'], I: ['Izin', 'p-warn'], S: ['Sakit', 'p-gold'], A: ['Tanpa Keterangan', 'p-bad'] };
 const SURAT_KAT = ['Undangan', 'Surat Tugas', 'SK', 'Proposal', 'LPJ', 'Notulen', 'Dokumentasi', 'Pemberitahuan', 'Lainnya'];
 const AKSES = { admin: 'Semua admin', kab: 'Pengurus kabupaten', sek: 'Sekretaris & Super Admin' };
-const COLS = ['users', 'members', 'regions', 'schools', 'positions', 'periods', 'appointments', 'dues', 'payments', 'events', 'attendance', 'letters', 'announcements', 'audit', 'settings', 'resets', 'cash'];
+const COLS = ['users', 'members', 'regions', 'schools', 'positions', 'periods', 'appointments', 'dues', 'payments', 'events', 'attendance', 'letters', 'announcements', 'audit', 'settings', 'resets', 'cash', 'posts', 'likes', 'comments'];
 
 /* ---------- Ikon ---------- */
 const I = {
@@ -58,6 +58,7 @@ const I = {
   card: '<rect x="2.5" y="5" width="19" height="14" rx="2"/><circle cx="8" cy="11" r="2.2"/><path d="M5 16c.6-1.6 1.7-2.3 3-2.3s2.4.7 3 2.3M14 10h5M14 13h4"/>',
   money: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/><path d="M6 9.5v5M18 9.5v5"/>',
   cal: '<rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 3v3M16 3v3M8 14l2.5 2.5L16 12"/>',
+  chat: '<path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z"/><path d="M8 10h8M8 13h5"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M8 13h8M8 17h6"/>',
   bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20a2 2 0 0 0 4 0"/>',
@@ -409,6 +410,7 @@ function render() {
 
 const MENU = [
   ['dashboard', 'Dashboard', 'home', () => true],
+  ['utas', 'Utas', 'chat', () => true],
   ['personel', 'Personel', 'users', () => U.role !== 'personel'],
   ['kepengurusan', 'Kepengurusan', 'sitemap', () => true],
   ['kartu', 'Kartu Digital', 'card', () => true],
@@ -441,7 +443,7 @@ function renderShell(root) {
   const items = MENU.filter(m => m[3]() && m[0] !== 'profil');
   const pend = pendingCount(), un = unreadAnn();
   const navBtn = ([k, l, i]) => `<button class="${view === k ? 'on' : ''}" data-go="${k}">${ic(i)}<span>${l}</span>${k === 'personel' && pend ? `<span class="cnt">${pend}</span>` : ''}${k === 'pengumuman' && un ? `<span class="cnt">${un}</span>` : ''}</button>`;
-  const mob = [['dashboard', 'Beranda', 'home'], [U.role === 'personel' ? 'kartu' : 'personel', U.role === 'personel' ? 'Kartu' : 'Personel', U.role === 'personel' ? 'card' : 'users'], ['kegiatan', 'Kegiatan', 'cal'], ['pengumuman', 'Info', 'bell'], ['profil', 'Profil', 'user'], ['_more', 'Lainnya', 'more']];
+  const mob = [['dashboard', 'Beranda', 'home'], [U.role === 'personel' ? 'kartu' : 'personel', U.role === 'personel' ? 'Kartu' : 'Personel', U.role === 'personel' ? 'card' : 'users'], ['kegiatan', 'Kegiatan', 'cal'], ['utas', 'Utas', 'chat'], ['pengumuman', 'Info', 'bell'], ['_more', 'Lainnya', 'more']];
   root.innerHTML = `<div class="app">
   <aside class="side"><div class="brand"><img src="${LOGO}" alt="Logo PASKIBRA Kuningan"><div><b>PASKIBRA Kuningan</b><span>Sistem Informasi Manajemen</span></div></div><div class="ribbon"></div>
   <nav class="nav">${items.map(navBtn).join('')}</nav>
@@ -747,7 +749,7 @@ VIEWS.dashboard = el => {
 };
 function recentActivity(n) { return all('audit').flatMap(d => (d.entries || []).map(e => ({ ...e, uname: d.uname }))).filter(e => !['login', 'logout', 'export'].includes(e.a)).sort((a, b) => b.t.localeCompare(a.t)).slice(0, n); }
 const ACT = { create: 'menambah', update: 'memperbarui', delete: 'menghapus', approve: 'menyetujui', reject: 'meminta perbaikan', submit: 'mengajukan verifikasi', import: 'mengimpor', issue: 'menerbitkan kartu', revoke: 'mencabut kartu', pay: 'mencatat pembayaran', verifypay: 'memverifikasi pembayaran', attend: 'mencatat absensi', setup: 'menginisialisasi sistem', login: 'masuk', logout: 'keluar', export: 'mengekspor', publish: 'menerbitkan', reset: 'mengatur ulang sandi' };
-const OBJ = { members: 'personel', users: 'akun', events: 'kegiatan', payments: 'pembayaran', dues: 'iuran', letters: 'surat', announcements: 'pengumuman', appointments: 'jabatan', periods: 'periode', positions: 'jabatan', regions: 'kecamatan', schools: 'sekolah', settings: 'pengaturan', attendance: 'absensi', system: 'sistem' };
+const OBJ = { members: 'personel', users: 'akun', events: 'kegiatan', payments: 'pembayaran', dues: 'iuran', letters: 'surat', announcements: 'pengumuman', posts: 'postingan utas', appointments: 'jabatan', periods: 'periode', positions: 'jabatan', regions: 'kecamatan', schools: 'sekolah', settings: 'pengaturan', attendance: 'absensi', system: 'sistem' };
 const actText = a => `${ACT[a.a] || a.a} ${OBJ[a.o] || a.o || ''}${a.d ? ': ' + a.d : ''}`;
 const evLi = e => { const d = pdate(e.date); return `<div class="li" role="button" tabindex="0" data-ev="${esc(e.id)}" style="cursor:pointer"><div class="when"><b>${d.getDate()}</b><span>${BULAN[d.getMonth()].slice(0, 3)}</span></div><div><b>${esc(e.title)}</b><br><span class="small mute">${esc(e.start || '')}–${esc(e.end || '')} · ${esc(e.location || '')}</span><br><span class="small">${esc(targetLabel(e.target))}</span></div></div>`; };
 
@@ -1304,10 +1306,10 @@ function eventForm(e = { target: { type: U.role === 'admin_kec' ? 'region' : 'al
   });
 }
 /* ----- LPJ kegiatan: rundown, dokumentasi, hasil & evaluasi ----- */
-async function photoUpload(file) {
+async function photoUpload(file, pre = 'dok-') {
   const src = await resizeImg(file, 1280, .75);
   if (SB) {
-    const blob = await (await fetch(src)).blob(); const path = 'dok-' + uid(10) + '.jpg';
+    const blob = await (await fetch(src)).blob(); const path = pre + uid(10) + '.jpg';
     const { error } = await St.sb.storage.from('berkas').upload(path, blob, { contentType: 'image/jpeg' });
     if (!error) return { path, name: file.name };
     toast('Gagal mengunggah foto: ' + error.message, 1); return null;
@@ -1421,6 +1423,65 @@ async function pdfLpj(e) {
   const n = doc.internal.getNumberOfPages(); for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('times', 'italic'); doc.setFontSize(8.5); doc.setTextColor(110); doc.text(`LPJ ${e.title} · halaman ${i} dari ${n}`, W / 2, H - 8, { align: 'center' }); doc.setTextColor(0); }
   await save(`LPJ_${norm(e.title).slice(0, 30) || 'kegiatan'}_${e.date}.pdf`, doc.output('blob'), 'application/pdf');
 }
+/* ---------- Utas: anggota berbagi status & kegiatan (foto + tulisan), suka dan komentar ---------- */
+const canDelSocial = x => x && (x.by === U.id || isAdm());
+let utasBusy = false; let utasN = 15, utasFiles = []; const utasOpen = new Set(), utasDraft = {};
+function postAuthor(p) { const m = p.mid && get('members', p.mid); return { m, name: m?.name || p.name || 'Anggota', sub: m ? schName(m.schoolId) : (p.sch || '') }; }
+function relTime(s) { const d = (Date.now() - new Date(s)) / 1000; if (!(d >= 0)) return fdt(s); if (d < 60) return 'baru saja'; if (d < 3600) return Math.floor(d / 60) + ' menit lalu'; if (d < 86400) return Math.floor(d / 3600) + ' jam lalu'; if (d < 7 * 86400) return Math.floor(d / 86400) + ' hari lalu'; return fdt(s); }
+VIEWS.utas = el => {
+  const ae = document.activeElement, focusPid = ae && ae.dataset && (ae.dataset.cin || (ae.id === 'ptx' ? '_new' : '')), caret = focusPid ? ae.selectionStart : 0;
+  const posts = all('posts').filter(p => !p.hidden).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const likes = all('likes'), coms = all('comments');
+  const me = U.memberId && get('members', U.memberId);
+  const meAva = me ? ava(me) : `<span class="ava">${esc(initials(U.name))}</span>`;
+  const card = p => {
+    const a = postAuthor(p), lk = likes.filter(l => l.pid === p.id), liked = lk.some(l => l.uid === U.id);
+    const cs = coms.filter(c => c.pid === p.id).sort((x, y) => String(x.t).localeCompare(String(y.t))), open = utasOpen.has(p.id), shown = open ? cs : cs.slice(-2);
+    const ph = p.photos || [];
+    return `<article class="card post" data-post="${esc(p.id)}">
+     <header class="row" style="flex-wrap:nowrap;justify-content:space-between"><span class="row" style="flex-wrap:nowrap">${a.m ? ava(a.m) : `<span class="ava">${esc(initials(a.name))}</span>`}<span><b>${esc(a.name)}</b><br><span class="small mute">${esc([a.sub, relTime(p.createdAt)].filter(Boolean).join(' · '))}</span></span></span>${canDelSocial(p) ? `<button class="btn ghost sm" data-pdel="${esc(p.id)}" style="color:var(--red)">Hapus</button>` : ''}</header>
+     ${p.text ? `<p class="ptext">${esc(p.text)}</p>` : ''}
+     ${ph.length ? `<div class="pph n${Math.min(ph.length, 4)}">${ph.slice(0, 4).map((f, i) => `<img data-pimg="${esc(p.id)}" data-i="${i}" alt="Foto postingan">`).join('')}</div>` : ''}
+     <div class="pact"><button class="${liked ? 'on' : ''}" data-like="${esc(p.id)}" aria-pressed="${liked}">${liked ? '♥' : '♡'} <span>${lk.length || ''} Suka</span></button><button data-cfocus="${esc(p.id)}">💬 <span>${cs.length || ''} Komentar</span></button></div>
+     ${lk.length ? `<div class="small mute" style="padding:0 2px 6px">Disukai ${esc(lk.slice(-2).map(l => l.name || 'anggota').join(', '))}${lk.length > 2 ? ` dan ${lk.length - 2} lainnya` : ''}</div>` : ''}
+     ${cs.length > shown.length ? `<button class="linkb small" data-call="${esc(p.id)}">Lihat semua ${cs.length} komentar</button>` : ''}
+     <div class="pcom">${shown.map(c => `<div class="cm"><b>${esc(c.name || 'Anggota')}</b> ${esc(c.text)} <span class="small mute">· ${esc(relTime(c.t))}</span>${canDelSocial(c) ? ` <button class="linkb small" data-cdel="${esc(c.id)}" style="color:var(--red)">hapus</button>` : ''}</div>`).join('')}</div>
+     <form class="row cform" data-cform="${esc(p.id)}" style="flex-wrap:nowrap;margin-top:6px"><input type="text" data-cin="${esc(p.id)}" placeholder="Tulis komentar…" maxlength="500" value="${esc(utasDraft[p.id] || '')}" aria-label="Komentar"><button class="btn sm">Kirim</button></form>
+    </article>`;
+  };
+  el.innerHTML = `<div class="ph"><div><h1>Utas</h1><p class="mute">Bagikan kegiatan dan cerita sesama anggota PASKIBRA Kuningan</p></div></div>
+  <div class="feed">
+   <form class="card" id="pnew"><div class="row" style="flex-wrap:nowrap;align-items:flex-start">${meAva}<textarea name="text" id="ptx" maxlength="2000" rows="3" placeholder="Apa kegiatanmu hari ini?" style="flex:1">${esc(utasDraft._new || '')}</textarea></div>
+    <div id="pprev" class="pph n0" style="margin-top:8px"></div>
+    <div class="row" style="justify-content:space-between;margin-top:8px"><label class="btn ghost sm" style="cursor:pointer">📷 Foto (maks. 4)<input type="file" id="pfile" accept="image/*" multiple hidden></label><button class="btn" id="psend">Posting</button></div>
+    <p class="small mute" style="margin:6px 0 0">Jaga sopan santun. Admin dapat menghapus postingan atau komentar yang tidak pantas.</p></form>
+   ${posts.length ? posts.slice(0, utasN).map(card).join('') : '<div class="card empty">Belum ada postingan. Jadilah yang pertama berbagi!</div>'}
+   ${posts.length > utasN ? '<button class="btn ghost" id="pmore" style="width:100%">Muat lebih banyak</button>' : ''}
+  </div>`;
+  const prev = $('#pprev');
+  const drawPrev = () => { prev.className = 'pph n' + utasFiles.length; prev.innerHTML = utasFiles.map((f, i) => `<img src="${f.u}" alt="" data-rm="${i}" title="Ketuk untuk membatalkan foto ini">`).join(''); $$('[data-rm]', prev).forEach(im => im.onclick = () => { utasFiles.splice(+im.dataset.rm, 1); drawPrev(); }); };
+  drawPrev();
+  $('#ptx').oninput = e => { utasDraft._new = e.target.value; };
+  $('#pfile').onchange = e => { utasFiles = [...utasFiles, ...[...e.target.files].map(f => ({ f, u: URL.createObjectURL(f) }))].slice(0, 4); e.target.value = ''; drawPrev(); };
+  $('#pnew').onsubmit = async ev => {
+    ev.preventDefault(); const text = $('#ptx').value.trim(); if (utasBusy) return; if (!text && !utasFiles.length) return toast('Tulis sesuatu atau pilih foto dulu', 1);
+    utasBusy = true; const bt = $('#psend'); bt.disabled = true; bt.textContent = 'Mengunggah…';
+    const files = utasFiles.map(x => x.f); const photos = []; for (const f of files) { try { const r = await photoUpload(f, 'post-'); if (r) photos.push(r); } catch (x) { toast('Foto ' + f.name + ' tidak dapat dibaca', 1); } }
+    utasBusy = false; if (files.length && !photos.length) { bt.disabled = false; bt.textContent = 'Posting'; return; }
+    const id = uid(); St.set('posts', id, { by: U.id, mid: U.memberId || '', name: U.name, sch: me ? schName(me.schoolId) : (ROLES[U.role] || ''), text, photos, createdAt: nowIso() });
+    utasDraft._new = ''; utasFiles = []; toast('Postingan dibagikan'); render();
+  };
+  $$('[data-pimg]', el).forEach(async im => { const p = get('posts', im.dataset.pimg); const f = p?.photos?.[+im.dataset.i]; if (f) im.src = await photoSrc(f); im.onclick = () => im.src && modal(postAuthor(p).name, `<img src="${esc(im.src)}" alt="" style="width:100%;border-radius:12px">`); });
+  $$('[data-like]', el).forEach(b => b.onclick = () => { const pid = b.dataset.like, id = pid + '~' + U.id; if (get('likes', id)) St.del('likes', id); else St.set('likes', id, { pid, uid: U.id, name: U.name, t: nowIso() }); });
+  $$('[data-cfocus]', el).forEach(b => b.onclick = () => $(`[data-cin="${b.dataset.cfocus}"]`, el).focus());
+  $$('[data-call]', el).forEach(b => b.onclick = () => { utasOpen.add(b.dataset.call); render(); });
+  $$('[data-cin]', el).forEach(i => i.oninput = () => { utasDraft[i.dataset.cin] = i.value; });
+  $$('[data-cform]', el).forEach(f => f.onsubmit = ev => { ev.preventDefault(); const pid = f.dataset.cform, inp = $('[data-cin]', f), text = inp.value.trim(); if (!text) return; utasDraft[pid] = ''; St.set('comments', uid(), { pid, by: U.id, name: U.name, text, t: nowIso() }); });
+  $$('[data-pdel]', el).forEach(b => b.onclick = async () => { if (!(await confirmBox('Hapus postingan ini beserta komentarnya?', 'Hapus'))) return; const pid = b.dataset.pdel, p = get('posts', pid); all('comments').filter(c => c.pid === pid && (canDelSocial(c) || isAdm())).forEach(c => St.del('comments', c.id)); all('likes').filter(l => l.pid === pid && (l.uid === U.id || isAdm())).forEach(l => St.del('likes', l.id)); St.del('posts', pid); if (p?.by !== U.id) audit('delete', 'posts', pid, 'postingan ' + (p?.name || '')); if (SB) { const ps = (p?.photos || []).map(f => f.path).filter(Boolean); if (ps.length) St.sb.storage.from('berkas').remove(ps); } toast('Postingan dihapus'); });
+  $$('[data-cdel]', el).forEach(b => b.onclick = async () => { if (!(await confirmBox('Hapus komentar ini?', 'Hapus'))) return; St.del('comments', b.dataset.cdel); });
+  $('#pmore') && ($('#pmore').onclick = () => { utasN += 15; render(); });
+  if (focusPid) { const i = focusPid === '_new' ? $('#ptx') : $(`[data-cin="${focusPid}"]`, el); if (i) { i.focus(); try { i.setSelectionRange(caret, caret); } catch (x) { } } }
+};
 VIEWS.event = el => {
   const e = get('events', param); if (!e) { el.innerHTML = '<div class="card empty">Kegiatan tidak ditemukan</div>'; return; }
   const st = evState(e), mine = can.events() && (isKab() || e.by === U.id || U.role === 'admin_kec' || U.role === 'admin_sekolah');
