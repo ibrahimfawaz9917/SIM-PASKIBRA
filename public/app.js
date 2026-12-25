@@ -487,7 +487,7 @@ function bindSearch(inp) {
   };
   inp.onblur = () => setTimeout(() => box.classList.add('hide'), 200);
 }
-function logout() { try { sessionStorage.removeItem('simpsk_u'); } catch (e) { } audit('logout', 'users', U.id); U = null; if (SB) { St.sb.auth.signOut(); St.sbClear(); } view = 'dashboard'; $('#modal').innerHTML = ''; render(); }
+function logout() { try { sessionStorage.removeItem('simpsk_u'); } catch (e) { } audit('logout', 'users', U.id); U = null; fotoClear(); if (SB) { St.sb.auth.signOut(); St.sbClear(); } view = 'dashboard'; $('#modal').innerHTML = ''; render(); }
 
 /* ---------- Setup awal ---------- */
 function renderSetup(root) {
@@ -1306,24 +1306,52 @@ function eventForm(e = { target: { type: U.role === 'admin_kec' ? 'region' : 'al
   });
 }
 /* ----- LPJ kegiatan: rundown, dokumentasi, hasil & evaluasi ----- */
+/* Hemat kuota: tiap foto punya versi kecil (sp) untuk daftar; berkas asli hanya diunduh saat dibuka.
+   Foto yang sudah diunduh disimpan di perangkat (Cache API) sampai pengguna keluar. */
+const FOTO_CACHE = 'sim-foto', FOTO_MAX = 400, fotoMem = new Map();
+const fotoKey = path => new URL('_foto/' + encodeURIComponent(path), location.href).href;
 async function photoUpload(file, pre = 'dok-') {
-  const src = await resizeImg(file, 1280, .75);
-  if (SB) {
-    const blob = await (await fetch(src)).blob(); const path = pre + uid(10) + '.jpg';
-    const { error } = await St.sb.storage.from('berkas').upload(path, blob, { contentType: 'image/jpeg' });
-    if (!error) return { path, name: file.name };
-    toast('Gagal mengunggah foto: ' + error.message, 1); return null;
-  }
-  return { url: await resizeImg(file, 900, .7), name: file.name };
+  if (!SB) return { url: await resizeImg(file, 900, .7), name: file.name };
+  const toBlob = async (max, q) => (await fetch(await resizeImg(file, max, q))).blob();
+  const big = await toBlob(1280, .7), small = await toBlob(720, .62), id = pre + uid(10);
+  const put = (path, blob) => St.sb.storage.from('berkas').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+  const { error } = await put(id + '.jpg', big);
+  if (error) { toast('Gagal mengunggah foto: ' + error.message, 1); return null; }
+  const r = { path: id + '.jpg', name: file.name };
+  if (small.size < big.size * .8 && !(await put(id + '-s.jpg', small)).error) r.sp = id + '-s.jpg';
+  return r;
 }
-const photoUrls = {};
-async function photoSrc(f) {
-  if (!f) return '';
-  if (f.url) return f.url;
-  if (photoUrls[f.path] && photoUrls[f.path].exp > Date.now()) return photoUrls[f.path].u;
-  const { data, error } = await St.sb.storage.from('berkas').createSignedUrl(f.path, 3600);
-  if (error) return ''; photoUrls[f.path] = { u: data.signedUrl, exp: Date.now() + 3300e3 }; return data.signedUrl;
+function fotoLoad(path) {
+  const hit = fotoMem.get(path); if (hit) return hit.p;
+  const h = { u: '' }; fotoMem.set(path, h);
+  h.p = (async () => {
+    let c = null, blob = null;
+    try { c = await caches.open(FOTO_CACHE); const r = await c.match(fotoKey(path)); if (r) blob = await r.blob(); } catch (e) { }
+    if (!blob) {
+      const { data, error } = await St.sb.storage.from('berkas').download(path); if (error || !data) throw error || new Error('kosong');
+      blob = data;
+      if (c && fotoMem.get(path) === h) try { await c.put(fotoKey(path), new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } })); const ks = await c.keys(); for (const k of ks.slice(0, Math.max(0, ks.length - FOTO_MAX))) await c.delete(k); } catch (e) { }
+    }
+    return h.u = URL.createObjectURL(blob);
+  })().catch(() => { if (fotoMem.get(path) === h) fotoMem.delete(path); return ''; });
+  return h.p;
 }
+async function photoSrc(f, small) { return !f ? '' : f.url ? f.url : fotoLoad(small && f.sp || f.path); }
+/* Foto di daftar baru dimuat saat mendekati layar */
+function lazyPhoto(im, f) {
+  if (!f) return;
+  const now = f.url || fotoMem.get(f.sp || f.path)?.u; if (now) { im.src = now; return; }
+  const load = async () => { const u = await photoSrc(f, true); if (u) im.src = u; };
+  if (!window.IntersectionObserver) { load(); return; }
+  const io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) { io.disconnect(); load(); } }, { rootMargin: '300px' }); io.observe(im);
+}
+function fotoRemove(fs) {
+  const ps = fs.flatMap(f => [f?.path, f?.sp]).filter(Boolean); if (!SB || !ps.length) return;
+  St.sb.storage.from('berkas').remove(ps);
+  ps.forEach(x => { const h = fotoMem.get(x); if (h?.u) URL.revokeObjectURL(h.u); fotoMem.delete(x); });
+  if (window.caches) caches.open(FOTO_CACHE).then(c => ps.forEach(x => c.delete(fotoKey(x)))).catch(() => { });
+}
+function fotoClear() { fotoMem.forEach(h => h.u && URL.revokeObjectURL(h.u)); fotoMem.clear(); if (window.caches) caches.delete(FOTO_CACHE).catch(() => { }); }
 async function photoData(f) {
   const u = await photoSrc(f); if (!u) return null; if (/^data:/.test(u)) return u;
   const b = await (await fetch(u)).blob();
@@ -1341,7 +1369,7 @@ function lpjCards(e, mine) {
 }
 function bindLpj(el, e, mine) {
   const dok = e.docs || [];
-  $$('[data-dok]', el).forEach(async im => { im.src = await photoSrc(dok[+im.dataset.dok]); });
+  $$('[data-dok]', el).forEach(im => lazyPhoto(im, dok[+im.dataset.dok]));
   if (!mine) return;
   $('#rde') && ($('#rde').onclick = () => {
     const rows = (e.rundown || []).length ? e.rundown : [{ t: e.start || '', a: 'Pembukaan', p: '' }];
@@ -1359,7 +1387,7 @@ function bindLpj(el, e, mine) {
     if (add.length) { St.upd('events', e.id, { docs: [...(get('events', e.id).docs || []), ...add] }); audit('update', 'events', e.id, add.length + ' foto dokumentasi'); toast(add.length + ' foto ditambahkan'); }
   });
   $$('[data-dcap]', el).forEach(x => x.onclick = () => { const i = +x.dataset.dcap; const d = [...(get('events', e.id).docs || [])]; modal('Keterangan foto', `<form class="grid"><label class="f">Keterangan<input type="text" name="c" value="${esc(d[i]?.cap || '')}" maxlength="140"></label><button class="btn">Simpan</button></form>`, (b, close) => { $('form', b).onsubmit = ev => { ev.preventDefault(); d[i] = { ...d[i], cap: new FormData(ev.target).get('c') }; St.upd('events', e.id, { docs: d }); close(); }; }); });
-  $$('[data-ddel]', el).forEach(x => x.onclick = async () => { if (!(await confirmBox('Hapus foto ini dari dokumentasi?', 'Hapus'))) return; const d = [...(get('events', e.id).docs || [])]; const [rm] = d.splice(+x.dataset.ddel, 1); St.upd('events', e.id, { docs: d }); if (SB && rm?.path) St.sb.storage.from('berkas').remove([rm.path]); });
+  $$('[data-ddel]', el).forEach(x => x.onclick = async () => { if (!(await confirmBox('Hapus foto ini dari dokumentasi?', 'Hapus'))) return; const d = [...(get('events', e.id).docs || [])]; const [rm] = d.splice(+x.dataset.ddel, 1); St.upd('events', e.id, { docs: d }); fotoRemove([rm]); });
 }
 async function pdfLpj(e) {
   if (!window.jspdf || !jspdf.jsPDF.API.autoTable) return toast('Pustaka PDF belum termuat. Periksa koneksi internet lalu muat ulang halaman.', 1);
@@ -1471,13 +1499,13 @@ VIEWS.utas = el => {
     const id = uid(); St.set('posts', id, { by: U.id, mid: U.memberId || '', name: U.name, sch: me ? schName(me.schoolId) : (ROLES[U.role] || ''), text, photos, createdAt: nowIso() });
     utasDraft._new = ''; utasFiles = []; toast('Postingan dibagikan'); render();
   };
-  $$('[data-pimg]', el).forEach(async im => { const p = get('posts', im.dataset.pimg); const f = p?.photos?.[+im.dataset.i]; if (f) im.src = await photoSrc(f); im.onclick = () => im.src && modal(postAuthor(p).name, `<img src="${esc(im.src)}" alt="" style="width:100%;border-radius:12px">`); });
+  $$('[data-pimg]', el).forEach(im => { const p = get('posts', im.dataset.pimg), f = p?.photos?.[+im.dataset.i]; if (!f) return; lazyPhoto(im, f); im.onclick = () => modal(postAuthor(p).name, `<img id="pbig" src="${esc(im.src)}" alt="Foto postingan" style="width:100%;border-radius:12px">`, async b => { const u = await photoSrc(f); if (u) $('#pbig', b).src = u; }); });
   $$('[data-like]', el).forEach(b => b.onclick = () => { const pid = b.dataset.like, id = pid + '~' + U.id; if (get('likes', id)) St.del('likes', id); else St.set('likes', id, { pid, uid: U.id, name: U.name, t: nowIso() }); });
   $$('[data-cfocus]', el).forEach(b => b.onclick = () => $(`[data-cin="${b.dataset.cfocus}"]`, el).focus());
   $$('[data-call]', el).forEach(b => b.onclick = () => { utasOpen.add(b.dataset.call); render(); });
   $$('[data-cin]', el).forEach(i => i.oninput = () => { utasDraft[i.dataset.cin] = i.value; });
   $$('[data-cform]', el).forEach(f => f.onsubmit = ev => { ev.preventDefault(); const pid = f.dataset.cform, inp = $('[data-cin]', f), text = inp.value.trim(); if (!text) return; utasDraft[pid] = ''; St.set('comments', uid(), { pid, by: U.id, name: U.name, text, t: nowIso() }); });
-  $$('[data-pdel]', el).forEach(b => b.onclick = async () => { if (!(await confirmBox('Hapus postingan ini beserta komentarnya?', 'Hapus'))) return; const pid = b.dataset.pdel, p = get('posts', pid); all('comments').filter(c => c.pid === pid && (canDelSocial(c) || isAdm())).forEach(c => St.del('comments', c.id)); all('likes').filter(l => l.pid === pid && (l.uid === U.id || isAdm())).forEach(l => St.del('likes', l.id)); St.del('posts', pid); if (p?.by !== U.id) audit('delete', 'posts', pid, 'postingan ' + (p?.name || '')); if (SB) { const ps = (p?.photos || []).map(f => f.path).filter(Boolean); if (ps.length) St.sb.storage.from('berkas').remove(ps); } toast('Postingan dihapus'); });
+  $$('[data-pdel]', el).forEach(b => b.onclick = async () => { if (!(await confirmBox('Hapus postingan ini beserta komentarnya?', 'Hapus'))) return; const pid = b.dataset.pdel, p = get('posts', pid); all('comments').filter(c => c.pid === pid && (canDelSocial(c) || isAdm())).forEach(c => St.del('comments', c.id)); all('likes').filter(l => l.pid === pid && (l.uid === U.id || isAdm())).forEach(l => St.del('likes', l.id)); St.del('posts', pid); if (p?.by !== U.id) audit('delete', 'posts', pid, 'postingan ' + (p?.name || '')); fotoRemove(p?.photos || []); toast('Postingan dihapus'); });
   $$('[data-cdel]', el).forEach(b => b.onclick = async () => { if (!(await confirmBox('Hapus komentar ini?', 'Hapus'))) return; St.del('comments', b.dataset.cdel); });
   $('#pmore') && ($('#pmore').onclick = () => { utasN += 15; render(); });
   if (focusPid) { const i = focusPid === '_new' ? $('#ptx') : $(`[data-cin="${focusPid}"]`, el); if (i) { i.focus(); try { i.setSelectionRange(caret, caret); } catch (x) { } } }
