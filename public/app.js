@@ -734,7 +734,7 @@ VIEWS.dashboard = el => {
   el.innerHTML = `${heroHtml(ROLES[U.role] + ' · ' + scopeLabel(), can.addMember() ? `<button class="hbtn" id="add">${ic('plus')}Tambah</button>` : '')}
   <section class="sum"><span class="lbl">Total personel ${isKab() ? 'Kabupaten Kuningan' : esc(scopeLabel())}</span><b class="big">${n(off.length)}<small>orang</small></b><span class="small mute">Data disetujui per ${fdate(today())}</span>
    <div class="sub"><div><b>${n(act)}</b><span>Anggota aktif</span></div><div><b>${n(cnt('alumni'))}</b><span>Alumni</span></div><div><b>${n(cnt('pelatih') + cnt('pembina'))}</b><span>Pelatih / Pembina</span></div><div class="alert" role="button" tabindex="0" id="pendc"><b>${pend}</b><span>Menunggu verifikasi ›</span></div></div></section>
-  ${isAdm() && pendingUsers().length ? `<div class="banner row" style="justify-content:space-between"><span><b>${pendingUsers().length} pendaftaran akun baru</b> menunggu persetujuan Anda.</span><button class="btn sm" id="gopend">Periksa sekarang</button></div>` : ''}
+  ${pendingUsers().length ? `<div class="banner row" style="justify-content:space-between"><span><b>${pendingUsers().length} pendaftaran akun baru</b> menunggu persetujuan Anda.</span><button class="btn sm" id="gopend">Periksa sekarang</button></div>` : ''}
   ${quickMenu(can.addMember() ? [{ k: '_add', l: 'Tambah Personel', i: 'plus', pri: 1 }] : [])}
   <div class="grid g2">
    <section class="card"><h2>Pertumbuhan personel</h2><p class="small mute" style="margin:2px 0 0">Jumlah kumulatif berdasarkan tanggal bergabung</p>
@@ -744,7 +744,7 @@ VIEWS.dashboard = el => {
    <section class="card"><h2>Agenda mendatang</h2><div class="list">${evs.map(evLi).join('') || '<div class="empty">Belum ada agenda</div>'}</div></section>
    <section class="card"><h2>Aktivitas terbaru</h2><div class="list">${acts.map(a => `<div class="li"><span class="ava" style="width:30px;height:30px;font-size:11px">${esc(initials(a.uname))}</span><div><b style="font-size:14px">${esc(a.uname)}</b> <span class="small">${esc(actText(a))}</span><br><span class="small mute">${fdt(a.t)}</span></div></div>`).join('') || '<div class="empty">Belum ada aktivitas</div>'}</div></section>
   </div>`;
-  $('#gopend') && ($('#gopend').onclick = () => { tab.set = 'pengguna'; go('pengaturan'); });
+  $('#gopend') && ($('#gopend').onclick = () => { if (!isAdm()) return go('personel'); tab.set = 'pengguna'; go('pengaturan'); });
   $('#add') && ($('#add').onclick = () => go('form'));
   $('#pendc').onclick = () => { filt = { ...filt, vs: 'menunggu' }; go('personel'); };
   bindQuick(el);
@@ -783,6 +783,7 @@ VIEWS.personel = el => {
   const pendAll = list.filter(m => m.vstatus === 'menunggu' && can.verify(m));
   el.innerHTML = `<div class="ph"><div><h1>Database Personel</h1><p class="mute">${esc(scopeLabel())} · ${list.length.toLocaleString('id-ID')} data</p></div>
    <div class="row">${pendAll.length ? `<button class="btn gold" id="apall">✓ Setujui semua (${pendAll.length})</button>` : ''}${can.addMember() ? `<button class="btn ghost" id="imp">${ic('up')} Import Excel</button>` : ''}<button class="btn ghost" id="exp">${ic('down')} Excel</button><button class="btn ghost" id="ppdf">${ic('down')} PDF</button>${can.addMember() ? `<button class="btn gold" id="add">${ic('plus')} Tambah</button>` : ''}</div></div>
+  ${isAdm() ? '' : pendingCard()}
   <div class="card"><div class="filters">
    <input type="search" id="fq" placeholder="Cari nama, NRA, atau HP" value="${esc(filt.q)}" aria-label="Cari">
    ${isKab() ? `<select id="freg" aria-label="Kecamatan"><option value="">Semua kecamatan</option>${regionsSorted().map(r => o(r.id, r.name, filt.reg)).join('')}</select>` : ''}
@@ -799,6 +800,7 @@ VIEWS.personel = el => {
   let tmr; $('#fq').oninput = e => { clearTimeout(tmr); tmr = setTimeout(() => { filt.q = e.target.value; page = 0; render(); const f = $('#fq'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }, 250); };
   [['#freg', 'reg'], ['#fsch', 'sch'], ['#fcat', 'cat'], ['#fst', 'st'], ['#fvs', 'vs'], ['#fgen', 'gen']].forEach(([s, k]) => { const x = $(s); if (x) x.onchange = () => { filt[k] = x.value; if (k === 'reg') filt.sch = ''; page = 0; render(); }; });
   $$('tr[data-id]', el).forEach(r => { r.onclick = () => go('detail', r.dataset.id); r.onkeydown = e => e.key === 'Enter' && go('detail', r.dataset.id); });
+  bindPending(el);
   $('#add') && ($('#add').onclick = () => go('form'));
   $('#imp') && ($('#imp').onclick = importDialog);
   $('#apall') && ($('#apall').onclick = async () => {
@@ -860,12 +862,32 @@ function nextNia(m) {
   const max = all('members').filter(x => x.id !== m.id && x.nia && x.nia.startsWith(pre)).map(x => +x.nia.slice(pre.length) || 0).reduce((a, b) => Math.max(a, b), 0);
   return pre + pad(max + 1, 3);
 }
-const pendingUsers = () => all('users').filter(u => u.pending).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+/* Pendaftaran akun yang boleh diverifikasi: admin kabupaten semuanya, admin kecamatan hanya dari kecamatannya */
+const pendingUsers = () => all('users').filter(u => u.pending && (isAdm() || can.verify(get('members', u.memberId) || {}))).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+/* Mengaktifkan/menolak akun. Admin kecamatan lewat RPC verify_account, yang memeriksa kecamatannya di database. */
+function decideAccount(u, ok, after = Promise.resolve()) {
+  const patch = ok ? { active: true, pending: false, approvedBy: U.id, approvedAt: nowIso() } : { active: false, pending: false, rejected: true, rejectedBy: U.id, rejectedAt: nowIso() };
+  const m = get('members', u.memberId), dropMember = !ok && m && m.vstatus !== 'disetujui';
+  audit(ok ? 'approve' : 'reject', 'users', u.id, ok ? 'akun ' + u.username + ' disetujui' : 'pendaftaran ' + u.username + ' ditolak');
+  if (isAdm() || !St.sb) { St.upd('users', u.id, patch); if (dropMember) St.del('members', m.id); return; }
+  S.users.set(u.id, { ...u, ...patch }); if (dropMember) S.members.delete(m.id); schedule();
+  after.then(() => St.chain('users/' + u.id, () => St.retry(() => St.sbDo('users', u.id, () => St.sb.rpc('verify_account', { p_uid: u.id, p_ok: ok })))))
+    .catch(() => { St.sbRefresh('users', u.id); if (m) St.sbRefresh('members', m.id); });
+}
+function pendingCard() {
+  const us = pendingUsers(); if (!us.length) return '';
+  return `<div class="card" style="padding:6px 8px;border-color:var(--gold);margin-bottom:14px"><div style="padding:10px"><h2>${us.length} pendaftaran menunggu persetujuan${isAdm() ? '' : ' · ' + esc(scopeLabel())}</h2><p class="small mute">Periksa data diri sebelum menyetujui. Saat disetujui, akun diaktifkan dan data personel disahkan beserta NRA-nya.</p></div><div class="scroll"><table class="stack"><thead><tr><th>Nama</th><th>Nama pengguna</th><th>Sekolah/unit</th><th>Angkatan</th><th>No HP</th><th>Daftar</th><th></th></tr></thead><tbody>${us.map(u => { const m = get('members', u.memberId) || {}; return `<tr><td><b>${esc(u.name)}</b><br><span class="small mute">${esc(KAT[m.category] || '-')} · ${m.gender === 'P' ? 'Perempuan' : 'Laki-laki'}</span></td><td>${esc(u.username)}</td><td>${esc(schName(m.schoolId))}<br><span class="small mute">Kec. ${esc(regName(m.regionId))}</span></td><td>${esc(m.gen || '-')}</td><td>${esc(m.phone || '-')}</td><td class="small">${u.createdAt ? fdt(u.createdAt) : '-'}</td><td><span class="row" style="flex-wrap:nowrap">${m.id ? `<button class="btn ghost sm" data-pv="${esc(m.id)}">Lihat data</button>` : ''}<button class="btn sm" data-pok="${esc(u.id)}">Setujui</button><button class="btn ghost sm" data-pno="${esc(u.id)}" style="color:var(--red)">Tolak</button></span></td></tr>`; }).join('')}</tbody></table></div></div>`;
+}
+function bindPending(el) {
+  $$('[data-pv]', el).forEach(b => b.onclick = () => go('detail', b.dataset.pv));
+  $$('[data-pok]', el).forEach(b => b.onclick = () => { const u = get('users', b.dataset.pok), m = u && get('members', u.memberId); if (!u) return; if (m && m.vstatus !== 'disetujui') approve(m); else decideAccount(u, true); toast('Akun ' + u.username + ' disetujui'); });
+  $$('[data-pno]', el).forEach(b => b.onclick = async () => { const u = get('users', b.dataset.pno); if (!u || !(await confirmBox('Tolak pendaftaran ' + u.name + '? Akun tidak dapat dipakai masuk dan data personelnya dihapus.', 'Tolak'))) return; decideAccount(u, false); toast('Pendaftaran ditolak'); });
+}
 function approve(m, quiet) {
   const patch = { vstatus: 'disetujui', vnote: '', verifiedBy: U.id, verifiedAt: nowIso() };
   if (!m.nia) patch.nia = nextNia(m);
-  St.upd('members', m.id, patch); audit('approve', 'members', m.id, m.name + (patch.nia ? ' · NRA ' + patch.nia : ''));
-  if (isAdm()) all('users').filter(u => u.memberId === m.id && u.pending).forEach(u => { St.upd('users', u.id, { active: true, pending: false, approvedBy: U.id, approvedAt: nowIso() }); audit('approve', 'users', u.id, 'akun ' + u.username + ' disetujui'); });
+  const saved = St.upd('members', m.id, patch); audit('approve', 'members', m.id, m.name + (patch.nia ? ' · NRA ' + patch.nia : ''));
+  pendingUsers().filter(u => u.memberId === m.id).forEach(u => decideAccount(u, true, saved));
   if (!quiet) toast('Data disetujui' + (patch.nia ? ', NRA ' + patch.nia + ' diterbitkan' : ''));
   return patch.nia;
 }
@@ -2217,11 +2239,11 @@ VIEWS.pengaturan = el => {
   const users = all('users').sort((a, b) => a.username.localeCompare(b.username));
   el.innerHTML = `<div class="ph"><div><h1>Pengaturan</h1><p class="mute">Konfigurasi sistem, akun, dan data master</p></div></div>
   <div class="tabs">${[['pengguna', 'Pengguna & hak akses'], ['wilayah', 'Kecamatan'], ['sekolah', 'Sekolah/unit'], ['kebijakan', 'Kebijakan & modul'], ['data', 'Cadangan data']].map(([k, l]) => `<button data-t="${k}" class="${t === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-  ${t === 'pengguna' ? `${pendingUsers().length ? `<div class="card" style="padding:6px 8px;border-color:var(--gold)"><div style="padding:10px"><h2>${pendingUsers().length} pendaftaran menunggu persetujuan</h2><p class="small mute">Periksa data diri sebelum menyetujui. Saat disetujui, akun diaktifkan dan data personel disahkan beserta NRA-nya.</p></div><div class="scroll"><table class="stack"><thead><tr><th>Nama</th><th>Nama pengguna</th><th>Sekolah/unit</th><th>Angkatan</th><th>No HP</th><th>Daftar</th><th></th></tr></thead><tbody>${pendingUsers().map(u => { const m = get('members', u.memberId) || {}; return `<tr><td><b>${esc(u.name)}</b><br><span class="small mute">${esc(KAT[m.category] || '-')} · ${m.gender === 'P' ? 'Perempuan' : 'Laki-laki'}</span></td><td>${esc(u.username)}</td><td>${esc(schName(m.schoolId))}<br><span class="small mute">Kec. ${esc(regName(m.regionId))}</span></td><td>${esc(m.gen || '-')}</td><td>${esc(m.phone || '-')}</td><td class="small">${u.createdAt ? fdt(u.createdAt) : '-'}</td><td><span class="row" style="flex-wrap:nowrap">${m.id ? `<button class="btn ghost sm" data-pv="${esc(m.id)}">Lihat data</button>` : ''}<button class="btn sm" data-pok="${esc(u.id)}">Setujui</button><button class="btn ghost sm" data-pno="${esc(u.id)}" style="color:var(--red)">Tolak</button></span></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}<div class="card" style="padding:6px 8px"><div class="row" style="justify-content:space-between;padding:10px"><h2>${users.length} akun</h2><span class="row">${users.some(u => u.demo) ? '<button class="btn ghost sm" id="deldemo">Nonaktifkan akun contoh</button>' : ''}<button class="btn sm" id="nu">${ic('plus')} Buat akun</button></span></div><div class="scroll"><table class="stack"><thead><tr><th>Nama pengguna</th><th>Nama</th><th>Peran</th><th>Cakupan</th><th>Status</th><th>Masuk terakhir</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.name)}</td><td>${esc(ROLES[u.role])}</td><td>${esc(u.role === 'admin_kec' ? regName(u.regionId) : u.role === 'admin_sekolah' ? schName(u.schoolId) : u.role === 'personel' ? (get('members', u.memberId)?.name || '-') : 'Kabupaten')}</td><td>${u.active !== false ? pill('Aktif', 'p-ok') : u.pending ? pill('Menunggu persetujuan', 'p-warn') : u.rejected ? pill('Ditolak', 'p-bad') : pill('Nonaktif', 'p-bad')}${u.demo ? ' ' + pill('Contoh', 'p-gold') : ''}</td><td class="small">${u.lastLogin ? fdt(u.lastLogin) : '-'}</td><td>${u.id !== U.id ? `<button class="btn ghost sm" data-eu="${esc(u.id)}">Ubah</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
+  ${t === 'pengguna' ? `${pendingCard()}<div class="card" style="padding:6px 8px"><div class="row" style="justify-content:space-between;padding:10px"><h2>${users.length} akun</h2><span class="row">${users.some(u => u.demo) ? '<button class="btn ghost sm" id="deldemo">Nonaktifkan akun contoh</button>' : ''}<button class="btn sm" id="nu">${ic('plus')} Buat akun</button></span></div><div class="scroll"><table class="stack"><thead><tr><th>Nama pengguna</th><th>Nama</th><th>Peran</th><th>Cakupan</th><th>Status</th><th>Masuk terakhir</th><th></th></tr></thead><tbody>${users.map(u => `<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.name)}</td><td>${esc(ROLES[u.role])}</td><td>${esc(u.role === 'admin_kec' ? regName(u.regionId) : u.role === 'admin_sekolah' ? schName(u.schoolId) : u.role === 'personel' ? (get('members', u.memberId)?.name || '-') : 'Kabupaten')}</td><td>${u.active !== false ? pill('Aktif', 'p-ok') : u.pending ? pill('Menunggu persetujuan', 'p-warn') : u.rejected ? pill('Ditolak', 'p-bad') : pill('Nonaktif', 'p-bad')}${u.demo ? ' ' + pill('Contoh', 'p-gold') : ''}</td><td class="small">${u.lastLogin ? fdt(u.lastLogin) : '-'}</td><td>${u.id !== U.id ? `<button class="btn ghost sm" data-eu="${esc(u.id)}">Ubah</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>`
     : t === 'wilayah' ? masterTable('regions', 'Kecamatan', regionsSorted(), r => `${all('schools').filter(s => s.regionId === r.id).length} sekolah · ${all('members').filter(m => m.regionId === r.id).length} personel`)
     : t === 'sekolah' ? masterTable('schools', 'Sekolah/unit', schoolsSorted(), s => `Kec. ${regName(s.regionId)} · ${all('members').filter(m => m.schoolId === s.id).length} personel`)
     : t === 'kebijakan' ? `<form class="card grid" id="pol" style="max-width:720px"><h2>Kebijakan data</h2>
-     <label class="chk"><input type="checkbox" name="kecVerify" ${c.kecVerify ? 'checked' : ''}> Admin kecamatan boleh menyetujui data personel di wilayahnya (persetujuan bertingkat)</label>
+     <label class="chk"><input type="checkbox" name="kecVerify" ${c.kecVerify ? 'checked' : ''}> Admin kecamatan boleh memverifikasi pendaftaran akun dan data personel, hanya dari kecamatannya sendiri</label>
      <label class="chk"><input type="checkbox" name="duesEnabled" ${c.duesEnabled ? 'checked' : ''}> Gunakan modul iuran dan pembayaran</label>
      <label class="chk"><input type="checkbox" name="selfReg" ${c.selfReg !== false ? 'checked' : ''}> Izinkan anggota mendaftar akun sendiri dari halaman masuk (akun aktif setelah disetujui admin)</label>
      <div class="fg"><input type="hidden" name="niaPrefix" value="${esc(c.niaPrefix)}"><label class="f">Masa berlaku kartu (tahun, 0 = tanpa batas)<input type="number" name="cardYears" min="0" max="10" value="${esc(c.cardYears)}"></label></div>
@@ -2232,9 +2254,7 @@ VIEWS.pengaturan = el => {
      <p class="small mute">Penyimpanan: ${St.mode === 'db' ? 'database bersama artefak (tersinkron antar perangkat)' : 'lokal di peramban ini'}. Jumlah dokumen: ${COLS.reduce((s, k) => s + S[k].size, 0).toLocaleString('id-ID')}.</p></div>`}`;
   $$('[data-t]', el).forEach(b => b.onclick = () => { tab.set = b.dataset.t; render(); });
   $('#nu') && ($('#nu').onclick = () => userForm());
-  $$('[data-pv]', el).forEach(b => b.onclick = () => go('detail', b.dataset.pv));
-  $$('[data-pok]', el).forEach(b => b.onclick = () => { const u = get('users', b.dataset.pok), m = u && get('members', u.memberId); if (!u) return; if (m && m.vstatus !== 'disetujui') approve(m); else { St.upd('users', u.id, { active: true, pending: false, approvedBy: U.id, approvedAt: nowIso() }); audit('approve', 'users', u.id, 'akun ' + u.username + ' disetujui'); } toast('Akun ' + u.username + ' disetujui'); });
-  $$('[data-pno]', el).forEach(b => b.onclick = async () => { const u = get('users', b.dataset.pno); if (!u || !(await confirmBox('Tolak pendaftaran ' + u.name + '? Akun tidak dapat dipakai masuk dan data personelnya dihapus.', 'Tolak'))) return; St.upd('users', u.id, { active: false, pending: false, rejected: true, rejectedBy: U.id, rejectedAt: nowIso() }); const m = get('members', u.memberId); if (m && m.vstatus !== 'disetujui') St.del('members', m.id); audit('reject', 'users', u.id, 'pendaftaran ' + u.username + ' ditolak'); toast('Pendaftaran ditolak'); });
+  bindPending(el);
   $$('[data-eu]', el).forEach(b => b.onclick = () => userForm(get('users', b.dataset.eu)));
   $('#deldemo') && ($('#deldemo').onclick = async () => { if (await confirmBox('Nonaktifkan semua akun contoh (kata sandi paskibra123)?')) { all('users').filter(u => u.demo && u.id !== U.id).forEach(u => St.upd('users', u.id, { active: false, demo: false })); audit('update', 'users', '', 'akun contoh dinonaktifkan'); } });
   $('#pol') && ($('#pol').onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); St.set('settings', 'main', { kecVerify: !!fd.get('kecVerify'), duesEnabled: !!fd.get('duesEnabled'), selfReg: !!fd.get('selfReg'), niaPrefix: (fd.get('niaPrefix') || '').trim(), cardYears: +fd.get('cardYears') }); audit('update', 'settings', 'main', 'kebijakan'); toast('Kebijakan disimpan'); });
