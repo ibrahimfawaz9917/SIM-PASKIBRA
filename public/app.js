@@ -730,8 +730,12 @@ VIEWS.dashboard = el => {
   const pend = ms.filter(m => m.vstatus === 'menunggu').length;
   const byReg = {}; off.forEach(m => byReg[m.regionId] = (byReg[m.regionId] || 0) + 1);
   const regRows = Object.entries(byReg).map(([k, v]) => [regName(k), v]).sort((a, b) => b[1] - a[1]);
-  const y = new Date().getFullYear(); const years = Array.from({ length: 6 }, (_, i) => y - 5 + i);
-  const growth = years.map(yr => [yr, off.filter(m => (m.joinDate || '').slice(0, 4) <= String(yr)).length]);
+  const y = new Date().getFullYear();
+  /* Pertumbuhan dihitung dari tahun angkatan (gen). Angkatan tahun depan bisa sudah terdaftar, jadi grafik diperpanjang sampai y + 1 bila ada. */
+  const gensOff = off.map(m => +m.gen || 0).filter(g => g && g <= y + 1);
+  const yEnd = Math.max(y, ...gensOff), years = Array.from({ length: 6 }, (_, i) => yEnd - 5 + i);
+  const growth = years.map(yr => [yr, gensOff.filter(g => g <= yr).length, gensOff.filter(g => g === yr).length]);
+  const noGen = off.length - gensOff.length;
   const gmax = Math.max(1, ...growth.map(g => g[1]));
   const evs = scopeEvents().filter(e => e.date >= today()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
   const acts = recentActivity(8);
@@ -743,8 +747,8 @@ VIEWS.dashboard = el => {
   ${pendingUsers().length ? `<div class="banner row" style="justify-content:space-between"><span><b>${pendingUsers().length} pendaftaran akun baru</b> menunggu persetujuan Anda.</span><button class="btn sm" id="gopend">Periksa sekarang</button></div>` : ''}
   ${quickMenu(can.addMember() ? [{ k: '_add', l: 'Tambah Personel', i: 'plus', pri: 1 }] : [])}
   <div class="grid g2">
-   <section class="card"><h2>Pertumbuhan personel</h2><p class="small mute" style="margin:2px 0 0">Jumlah kumulatif berdasarkan tanggal bergabung</p>
-    <div class="cols">${growth.map(([yr, v]) => `<div><span>${v}</span><i class="${yr === y ? 'cur' : ''}" style="height:${(v / gmax * 100).toFixed(1)}%"></i><span class="mute">${yr}</span></div>`).join('')}</div></section>
+   <section class="card"><h2>Pertumbuhan personel</h2><p class="small mute" style="margin:2px 0 0">Jumlah kumulatif berdasarkan tahun angkatan. Tanda + adalah jumlah personel angkatan itu.${noGen ? ` ${noGen} personel belum dihitung karena tahun angkatannya kosong atau tidak valid.` : ''}</p>
+    <div class="cols">${growth.map(([yr, v, add]) => `<div><span>${v}</span><i class="${yr === y ? 'cur' : ''}" style="height:${(v / gmax * 100).toFixed(1)}%"></i><span class="mute">${yr}</span><span class="small mute">${add ? '+' + add : '–'}</span></div>`).join('')}</div></section>
    <section class="card"><h2>Sebaran ${isKab() ? 'kecamatan' : 'wilayah'}</h2><p class="small mute" style="margin:2px 0 10px">10 wilayah dengan personel terbanyak</p>
     <div class="bars">${regRows.slice(0, 10).map(([n, v]) => `<div class="bar"><span>${esc(n)}</span><span class="t"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span><span>${v}</span></div>`).join('') || '<div class="empty">Belum ada data</div>'}</div></section>
    <section class="card"><h2>Agenda mendatang</h2><div class="list">${evs.map(evLi).join('') || '<div class="empty">Belum ada agenda</div>'}</div></section>
