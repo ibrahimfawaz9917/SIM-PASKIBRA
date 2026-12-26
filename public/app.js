@@ -601,7 +601,7 @@ async function registerDialog() {
    <div class="f" style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600">Peran tambahan (pilih minimal satu)<div class="row">${Object.entries(KAT).map(([k, v]) => `<label class="chk" style="font-weight:400"><input type="checkbox" name="extra" value="${k}">${v}</label>`).join('')}</div></div>
    <div class="row" style="align-items:flex-start;flex-wrap:nowrap;gap:12px"><span id="rgava"><span class="ava lg">?</span></span><label class="f" style="flex:1">Foto formal (JPG/PNG)<input type="file" name="photo" accept="image/jpeg,image/png" required><span class="small mute" style="font-weight:400">Foto formal & rapi: tampak depan, wajah jelas, latar polos (merah/biru/putih), berpakaian rapi (seragam sekolah/PDH/kemeja berkerah), tanpa kacamata hitam, topi, atau filter. Format JPG/PNG.</span></label></div>
    <div class="fg"><label class="f">Kecamatan<select name="regionId" id="rgr" required><option value="">Pilih kecamatan…</option>${opt.regions.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select></label>
-   <label class="f">Sekolah/unit<select name="schoolId" id="rgs"><option value="">Pilih kecamatan dulu</option></select></label></div>
+   <label class="f">Sekolah/unit (wajib)<select name="schoolId" id="rgs" required><option value="">Pilih kecamatan dulu</option></select></label></div>
    <h3 style="margin:6px 0 0">Akun untuk masuk</h3>
    <div class="fg"><label class="f">Nama pengguna<input type="text" name="username" required pattern="[a-z0-9._\\-]{3,30}" maxlength="30" placeholder="mis. budi.santoso" autocapitalize="none" spellcheck="false"></label>
    <label class="f">Kata sandi (min. 8 karakter)<input type="password" name="pw" required minlength="8" autocomplete="new-password"></label>
@@ -611,7 +611,12 @@ async function registerDialog() {
    <p id="rgerr" class="small" style="color:var(--red);margin:0"></p>
    <button class="btn">Kirim pendaftaran</button></form>`, (b, close) => {
     const rs = $('#rgr', b), ss = $('#rgs', b);
-    rs.onchange = () => { const l = opt.schools.filter(x => x.regionId === rs.value); ss.innerHTML = `<option value="">${rs.value ? (l.length ? 'Pilih sekolah/unit…' : 'Belum ada sekolah di kecamatan ini') : 'Pilih kecamatan dulu'}</option>` + l.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join(''); };
+    // Sekolah wajib dipilih; kecamatan yang belum punya sekolah menampilkan sekolah dari semua kecamatan agar pendaftar tidak terhenti
+    rs.onchange = () => {
+      const own = opt.schools.filter(x => x.regionId === rs.value), l = !rs.value ? [] : own.length ? own : opt.schools;
+      const kec = x => own.length ? '' : ' · Kec. ' + (opt.regions.find(r => r.id === x.regionId)?.name || '-');
+      ss.innerHTML = `<option value="">${!rs.value ? 'Pilih kecamatan dulu' : own.length ? 'Pilih sekolah/unit…' : l.length ? 'Pilih sekolah di kecamatan lain…' : 'Data sekolah belum tersedia, hubungi admin'}</option>` + l.map(x => `<option value="${esc(x.id)}">${esc(x.name + kec(x))}</option>`).join('');
+    };
     let rgPhoto = '';
     $('[name=photo]', b).onchange = async ev => { const fl = ev.target.files[0]; rgPhoto = ''; if (!fl) return; try { rgPhoto = await resizeImg(fl, 300, .8); $('#rgava', b).innerHTML = `<img class="ava lg" src="${esc(rgPhoto)}" alt="">`; } catch (e) { toast('Foto tidak dapat dibaca', 1); } };
     const un = $('[name=username]', b); un.oninput = () => { un.value = un.value.toLowerCase().replace(/\s+/g, '.'); };
@@ -621,6 +626,7 @@ async function registerDialog() {
       const p = Object.fromEntries(['name', 'gender', 'category', 'pob', 'dob', 'phone', 'gen', 'address', 'regionId', 'schoolId', 'username', 'email'].map(k => [k, String(fd.get(k) || '').trim()])); p.email = p.email.toLowerCase();
       p.username = p.username.toLowerCase();
       p.extraCats = fd.getAll('extra'); p.photo = rgPhoto;
+      if (!p.schoolId) { err.textContent = 'Sekolah/unit wajib dipilih.'; return; }
       if (!p.extraCats.length) { err.textContent = 'Peran tambahan wajib dipilih minimal satu.'; return; }
       if (!p.photo) { err.textContent = 'Foto wajib diunggah (foto formal & rapi).'; return; }
       if (!/^[a-z0-9._-]{3,30}$/.test(p.username)) { err.textContent = 'Nama pengguna tidak valid.'; return; }
