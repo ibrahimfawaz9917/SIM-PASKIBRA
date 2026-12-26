@@ -360,7 +360,8 @@ begin
   if exists (select 1 from docs where col = 'users' and data->>'username' = v_un) then raise exception 'Nama pengguna sudah dipakai'; end if;
   if length(v_name) < 3 then raise exception 'Nama lengkap wajib diisi'; end if;
   if not exists (select 1 from docs where col = 'regions' and id = v_reg) then raise exception 'Kecamatan tidak valid'; end if;
-  if v_sch is not null and not exists (select 1 from docs where col = 'schools' and id = v_sch) then raise exception 'Sekolah/unit tidak valid'; end if;
+  if v_sch is null then raise exception 'Sekolah/unit wajib dipilih'; end if;
+  if not exists (select 1 from docs where col = 'schools' and id = v_sch) then raise exception 'Sekolah/unit tidak valid'; end if;
   if v_cat not in ('anggota', 'alumni', 'pelatih', 'pembina') then v_cat := 'anggota'; end if;
   select coalesce(jsonb_agg(distinct x), '[]'::jsonb) into v_extra from jsonb_array_elements_text(case when jsonb_typeof(p->'extraCats') = 'array' then p->'extraCats' else '[]'::jsonb end) x where x in ('anggota', 'alumni', 'pelatih', 'pembina');
   if jsonb_array_length(v_extra) = 0 then raise exception 'Peran tambahan wajib dipilih minimal satu'; end if;
@@ -375,7 +376,7 @@ begin
     'email', left(coalesce(p->>'email', ''), 120),
     'address', left(coalesce(p->>'address', ''), 300),
     'gen', case when coalesce(p->>'gen', '') ~ '^\d{4}$' then to_jsonb((p->>'gen')::int) else to_jsonb(''::text) end,
-    'regionId', v_reg, 'schoolId', coalesce(v_sch, ''), 'category', v_cat,
+    'regionId', v_reg, 'schoolId', v_sch, 'category', v_cat,
     'extraCats', v_extra, 'photo', p->>'photo',
     'status', case when v_cat = 'alumni' then 'alumni' else 'aktif' end,
     'joinDate', to_char(now() at time zone 'Asia/Jakarta', 'YYYY-MM-DD'),
