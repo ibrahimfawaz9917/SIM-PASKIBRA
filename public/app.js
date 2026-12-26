@@ -748,7 +748,7 @@ VIEWS.dashboard = el => {
   ${quickMenu(can.addMember() ? [{ k: '_add', l: 'Tambah Personel', i: 'plus', pri: 1 }] : [])}
   <div class="grid g2">
    <section class="card"><h2>Pertumbuhan personel</h2><p class="small mute" style="margin:2px 0 0">Jumlah kumulatif berdasarkan tahun angkatan. Tanda + adalah jumlah personel angkatan itu.${noGen ? ` ${noGen} personel belum dihitung karena tahun angkatannya kosong atau tidak valid.` : ''}</p>
-    <div class="cols">${growth.map(([yr, v, add]) => `<div><span>${v}</span><i class="${yr === y ? 'cur' : ''}" style="height:${(v / gmax * 100).toFixed(1)}%"></i><span class="mute">${yr}</span><span class="small mute">${add ? '+' + add : '–'}</span></div>`).join('')}</div></section>
+    <div class="cols">${growth.map(([yr, v, add]) => `<div><span>${v}</span><i class="${yr === y ? 'cur' : ''}" style="height:${(v / gmax * 110).toFixed(1)}px"></i><span class="mute">${yr}</span><span class="small mute">${add ? '+' + add : '–'}</span></div>`).join('')}</div></section>
    <section class="card"><h2>Sebaran ${isKab() ? 'kecamatan' : 'wilayah'}</h2><p class="small mute" style="margin:2px 0 10px">10 wilayah dengan personel terbanyak</p>
     <div class="bars">${regRows.slice(0, 10).map(([n, v]) => `<div class="bar"><span>${esc(n)}</span><span class="t"><i style="width:${(v / max * 100).toFixed(1)}%"></i></span><span>${v}</span></div>`).join('') || '<div class="empty">Belum ada data</div>'}</div></section>
    <section class="card"><h2>Agenda mendatang</h2><div class="list">${evs.map(evLi).join('') || '<div class="empty">Belum ada agenda</div>'}</div></section>
