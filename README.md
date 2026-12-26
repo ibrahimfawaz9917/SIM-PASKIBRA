@@ -52,7 +52,7 @@ Buka alamat web di Chrome Android, lalu pilih menu ⋮ › **Tambahkan ke layar 
 
 ## Keamanan
 - Admin kecamatan hanya bisa membaca dan mengubah personel di kecamatannya, admin sekolah hanya di sekolahnya, dan personel hanya data dirinya sendiri. Aturan ini ditegakkan di database (RLS), bukan hanya di tampilan.
-- Hanya Super Admin dan Admin Kabupaten yang dapat menyetujui data. Admin kecamatan juga bisa menyetujui bila diaktifkan di Pengaturan.
+- Super Admin dan Admin Kabupaten dapat menyetujui pendaftaran akun dan data personel dari semua kecamatan. Admin kecamatan hanya dapat menyetujui atau menolak yang berasal dari kecamatannya sendiri, bila diaktifkan di Pengaturan.
 - QR kartu hanya berisi token acak. Halaman verifikasi hanya menampilkan data yang diizinkan.
 - Berkas SK, surat, dan bukti bayar disimpan di bucket privat `berkas` dan dibuka dengan tautan sementara.
 - Lakukan cadangan berkala dari menu **Pengaturan › Cadangan data**. Paket berbayar Supabase juga menyediakan backup otomatis.

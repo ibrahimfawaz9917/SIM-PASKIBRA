@@ -88,6 +88,19 @@ language sql stable security definer set search_path = public as $$
   select data->k from docs where col = 'settings' and id = 'main'
 $$;
 
+-- Boleh memverifikasi (menyetujui/menolak) personel & akun dari kecamatan ini?
+-- Admin kabupaten: semua kecamatan. Admin kecamatan: hanya kecamatannya, bila diaktifkan di Pengaturan (kecVerify).
+create or replace function public.can_verify_region(p_region text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(is_admin()
+    or (my_role() = 'admin_kec' and coalesce(setting('kecVerify')::text::boolean, false)
+        and coalesce(p_region, '') <> '' and me()->>'regionId' = p_region), false)
+$$;
+create or replace function public.can_verify_member(p_member text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select can_verify_region(data->>'regionId') from docs where col = 'members' and id = p_member), false)
+$$;
+
 -- Ada akun? (dipakai layar awal, boleh dipanggil tanpa login)
 create or replace function public.has_users() returns boolean
 language sql stable security definer set search_path = public as $$
@@ -102,6 +115,8 @@ create policy docs_read on public.docs for select to authenticated using (
                          or id = me()->>'memberId' or (is_pengurus(id) and me() is not null)
     when 'payments' then member_scope_ok(data->>'memberId')
     when 'users'    then id = auth.uid()::text or is_kab()
+                         -- admin kecamatan: hanya pendaftaran yang menunggu dari kecamatannya
+                         or (data->>'pending' = 'true' and data->>'role' = 'personel' and can_verify_member(data->>'memberId'))
     when 'letters'  then is_admin() or my_role() = 'sekretaris'
                          or (data->>'access' = 'kab' and is_kab())
                          or (data->>'access' = 'admin' and my_role() <> 'personel')
@@ -178,9 +193,7 @@ begin
   if new.col = 'members' and auth.uid() is not null
      and new.data->>'vstatus' = 'disetujui'
      and (tg_op = 'INSERT' or coalesce(old.data->>'vstatus','') <> 'disetujui') then
-    if not (is_admin()
-            or (my_role() = 'admin_kec' and coalesce((setting('kecVerify'))::text::boolean, false)
-                and me()->>'regionId' = new.data->>'regionId')) then
+    if not can_verify_region(new.data->>'regionId') then
       raise exception 'Tidak berwenang menyetujui data personel' using errcode = '42501';
     end if;
   end if;
@@ -464,3 +477,32 @@ begin
 end $$;
 revoke all on function public.admin_delete_user(uuid) from public, anon;
 grant execute on function public.admin_delete_user(uuid) to authenticated;
+
+-- ---------- Verifikasi pendaftaran akun (admin kabupaten, atau admin kecamatan untuk kecamatannya saja) ----------
+-- p_ok = true: mengaktifkan akun (data personelnya harus sudah disetujui). p_ok = false: menolak pendaftaran.
+-- Akun yang sudah diproses admin lain dibiarkan apa adanya.
+create or replace function public.verify_account(p_uid text, p_ok boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_user jsonb; v_mid text; v_status text;
+begin
+  select data into v_user from docs where col = 'users' and id = p_uid for update;
+  v_mid := v_user->>'memberId';
+  if v_user is null or v_user->>'role' is distinct from 'personel' or not can_verify_member(v_mid) then
+    raise exception 'Tidak berwenang memverifikasi akun ini' using errcode = '42501';
+  end if;
+  if v_user->>'pending' is distinct from 'true' then return; end if;
+  select data->>'vstatus' into v_status from docs where col = 'members' and id = v_mid;
+  if p_ok then
+    if v_status is distinct from 'disetujui' then
+      raise exception 'Data personel belum disetujui, akun belum berwenang diaktifkan' using errcode = '42501';
+    end if;
+    update docs set data = data || jsonb_build_object('active', true, 'pending', false,
+      'approvedBy', auth.uid()::text, 'approvedAt', now()) where col = 'users' and id = p_uid;
+  else
+    update docs set data = data || jsonb_build_object('active', false, 'pending', false, 'rejected', true,
+      'rejectedBy', auth.uid()::text, 'rejectedAt', now()) where col = 'users' and id = p_uid;
+    if v_status is distinct from 'disetujui' then delete from docs where col = 'members' and id = v_mid; end if;
+  end if;
+end $$;
+revoke all on function public.verify_account(text, boolean), public.can_verify_region(text), public.can_verify_member(text) from public, anon;
+grant execute on function public.verify_account(text, boolean), public.can_verify_region(text), public.can_verify_member(text) to authenticated;
