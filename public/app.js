@@ -408,9 +408,11 @@ function render() {
   renderShell(root);
 }
 
+// Utas disembunyikan sementara (2026-12-26). Ubah ke true untuk menampilkannya lagi; postingan lama tetap tersimpan.
+const UTAS_ON = false;
 const MENU = [
   ['dashboard', 'Dashboard', 'home', () => true],
-  ['utas', 'Utas', 'chat', () => true],
+  ['utas', 'Utas', 'chat', () => UTAS_ON],
   ['personel', 'Personel', 'users', () => U.role !== 'personel'],
   ['kepengurusan', 'Kepengurusan', 'sitemap', () => true],
   ['kartu', 'Kartu Digital', 'card', () => true],
@@ -443,7 +445,7 @@ function renderShell(root) {
   const items = MENU.filter(m => m[3]() && m[0] !== 'profil');
   const pend = pendingCount(), un = unreadAnn();
   const navBtn = ([k, l, i]) => `<button class="${view === k ? 'on' : ''}" data-go="${k}">${ic(i)}<span>${l}</span>${k === 'personel' && pend ? `<span class="cnt">${pend}</span>` : ''}${k === 'pengumuman' && un ? `<span class="cnt">${un}</span>` : ''}</button>`;
-  const mob = [['dashboard', 'Beranda', 'home'], [U.role === 'personel' ? 'kartu' : 'personel', U.role === 'personel' ? 'Kartu' : 'Personel', U.role === 'personel' ? 'card' : 'users'], ['kegiatan', 'Kegiatan', 'cal'], ['utas', 'Utas', 'chat'], ['pengumuman', 'Info', 'bell'], ['_more', 'Lainnya', 'more']];
+  const mob = [['dashboard', 'Beranda', 'home'], [U.role === 'personel' ? 'kartu' : 'personel', U.role === 'personel' ? 'Kartu' : 'Personel', U.role === 'personel' ? 'card' : 'users'], ['kegiatan', 'Kegiatan', 'cal'], ...(UTAS_ON ? [['utas', 'Utas', 'chat'], ['pengumuman', 'Info', 'bell']] : [['pengumuman', 'Info', 'bell'], ['profil', 'Profil', 'user']]), ['_more', 'Lainnya', 'more']];
   root.innerHTML = `<div class="app">
   <aside class="side"><div class="brand"><img src="${LOGO}" alt="Logo PASKIBRA Kuningan"><div><b>PASKIBRA Kuningan</b><span>Sistem Informasi Manajemen</span></div></div><div class="ribbon"></div>
   <nav class="nav">${items.map(navBtn).join('')}</nav>
@@ -465,6 +467,7 @@ function renderShell(root) {
   </div>`;
   $$('[data-go]', root).forEach(b => b.onclick = () => b.dataset.go === '_more' ? moreMenu(items) : go(b.dataset.go));
   const gs = $('#gs'); if (gs) bindSearch(gs);
+  if (view === 'utas' && !UTAS_ON) view = 'dashboard';
   const V = VIEWS[view] || VIEWS.dashboard;
   try { V($('#view')); } catch (e) { console.error(e); $('#view').innerHTML = `<div class="card">Terjadi kesalahan saat menampilkan halaman: ${esc(e.message)}</div>`; }
 }
